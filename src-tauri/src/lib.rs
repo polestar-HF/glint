@@ -2,15 +2,18 @@
 
 mod commands;
 mod config;
+mod history;
 mod hotkeys;
 mod ocr_service;
 mod perf;
 mod pipeline;
 mod popup;
+mod secrets;
 mod selection;
 mod session;
 mod settings;
 mod tray;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -33,6 +36,8 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub translate_cache: glint_translate::Cache,
     pub perf: perf::Perf,
+    pub history: history::History,
+    pub latest_update: Mutex<Option<update::UpdateInfo>>,
     pub capturing: AtomicBool,
     pub selecting: AtomicBool,
     pub overlay_tx: std::sync::mpsc::Sender<pipeline::OverlayJob>,
@@ -165,6 +170,8 @@ pub fn run() {
                 http,
                 translate_cache: glint_translate::Cache::default(),
                 perf: perf::Perf::load(config_dir.join("perf.json")),
+                history: history::History::load(config_dir.join("history.json")),
+                latest_update: Mutex::new(None),
                 capturing: AtomicBool::new(false),
                 selecting: AtomicBool::new(false),
                 overlay_tx,
@@ -197,6 +204,7 @@ pub fn run() {
                 );
             }
             spawn_idle_unloader(handle.clone());
+            spawn_update_checker(handle.clone());
 
             // First launch (no config yet) opens settings so the user sees the app exists.
             let state = app.state::<AppState>();
@@ -228,6 +236,12 @@ pub fn run() {
             commands::popup_resize,
             commands::start_capture,
             commands::start_input,
+            commands::get_history,
+            commands::delete_history_entry,
+            commands::clear_history,
+            commands::load_history_entry,
+            commands::get_cached_update,
+            commands::check_update,
             commands::open_settings,
             commands::get_perf_stats,
             commands::reset_perf_stats,
@@ -255,6 +269,49 @@ fn spawn_idle_unloader(app: tauri::AppHandle) {
             let secs = state.config().ocr.idle_unload_secs;
             if secs > 0 {
                 state.ocr.unload_if_idle(Duration::from_secs(secs));
+            }
+        }
+    });
+}
+
+/// Quietly checks GitHub Releases once shortly after startup (when `general.check_updates` is
+/// enabled), caches the result for Settings → About, and surfaces a native toast if an update
+/// is available. Never spawns WebView2.
+fn spawn_update_checker(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        let state = app.state::<AppState>();
+        let cfg = state.config();
+        if !cfg.general.check_updates {
+            return;
+        }
+        let current = app.package_info().version.to_string();
+        match update::check_latest(&state.http, &current).await {
+            Ok(info) => {
+                let notify = info.has_update;
+                let latest = info.latest_version.clone();
+                *state
+                    .latest_update
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner()) = Some(info);
+                if notify {
+                    let msg = if cfg.general.ui_language.starts_with("en") {
+                        format!("Glint v{latest} available · Open Settings → About")
+                    } else {
+                        format!("发现新版本 Glint v{latest} · 可在「设置 → 关于」下载")
+                    };
+                    pipeline::show_toast(
+                        &app,
+                        msg,
+                        glint_overlay::ToastTone::Info,
+                        3200,
+                        None,
+                        None,
+                    );
+                }
+            }
+            Err(e) => {
+                log::debug!("startup update check skipped: {e}");
             }
         }
     });

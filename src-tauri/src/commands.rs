@@ -10,7 +10,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use crate::config::{self, Config};
 use crate::pipeline::{self, CaptureMode};
 use crate::session::SessionSnapshot;
-use crate::{hotkeys, perf, popup, settings, tray, AppState};
+use crate::{history, hotkeys, perf, popup, settings, tray, update, AppState};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -24,6 +24,10 @@ pub fn save_config(app: AppHandle, state: State<'_, AppState>, config: Config) -
     let previous = state.config();
     config::save(&state.config_path, &config).map_err(|e| e.to_string())?;
     state.set_config(config.clone());
+
+    if config.history.max_entries < previous.history.max_entries {
+        state.history.set_limit(config.history.max_entries);
+    }
 
     // A conflicting hotkey is reported to the caller, but must not skip the rest of the save.
     let hotkeys_result = if previous.hotkeys != config.hotkeys {
@@ -166,6 +170,60 @@ pub fn start_capture(app: AppHandle, window: tauri::Window, mode: String) {
 #[tauri::command]
 pub fn start_input(app: AppHandle) {
     pipeline::start_input(&app);
+}
+
+#[tauri::command]
+pub fn get_history(state: State<'_, AppState>) -> Vec<history::HistoryEntry> {
+    state.history.list()
+}
+
+#[tauri::command]
+pub fn delete_history_entry(state: State<'_, AppState>, id: u64) -> bool {
+    state.history.delete(id)
+}
+
+#[tauri::command]
+pub fn clear_history(state: State<'_, AppState>) {
+    state.history.clear();
+}
+
+#[tauri::command]
+pub fn load_history_entry(app: AppHandle, id: u64) -> bool {
+    pipeline::restore_history_entry(&app, id)
+}
+
+#[tauri::command]
+pub fn get_cached_update(state: State<'_, AppState>) -> Option<update::UpdateInfo> {
+    state
+        .latest_update
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+}
+
+#[tauri::command]
+pub async fn check_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> CmdResult<update::UpdateInfo> {
+    if !force.unwrap_or(true) {
+        if let Some(cached) = state
+            .latest_update
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+        {
+            return Ok(cached);
+        }
+    }
+    let current = app.package_info().version.to_string();
+    let info = update::check_latest(&state.http, &current).await?;
+    *state
+        .latest_update
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = Some(info.clone());
+    Ok(info)
 }
 
 #[tauri::command]

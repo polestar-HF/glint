@@ -9,11 +9,13 @@ import type {
   EngineConfig,
   EventMap,
   EventName,
+  HistoryEntry,
   HotkeyStatus,
   Mode,
   PerfStats,
   SessionSnapshot,
   ThemeChoice,
+  UpdateInfo,
 } from './types';
 
 export type Unlisten = () => void;
@@ -72,6 +74,12 @@ export const api = {
   popupResize: (height: number) => call<void>('popup_resize', { height }),
   startCapture: (mode: Mode) => call<void>('start_capture', { mode }),
   startInput: () => call<void>('start_input'),
+  getHistory: () => call<HistoryEntry[]>('get_history'),
+  deleteHistoryEntry: (id: number) => call<boolean>('delete_history_entry', { id }),
+  clearHistory: () => call<void>('clear_history'),
+  loadHistoryEntry: (id: number) => call<boolean>('load_history_entry', { id }),
+  getCachedUpdate: () => call<UpdateInfo | null>('get_cached_update'),
+  checkUpdate: (force = true) => call<UpdateInfo>('check_update', { force }),
   openSettings: () => call<void>('open_settings'),
   /** Contract change request #4. */
   checkHotkey: (accelerator: string) => call<HotkeyStatus>('check_hotkey', { accelerator }),

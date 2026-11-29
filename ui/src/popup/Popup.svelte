@@ -7,6 +7,7 @@
   import { engineName, normalizeConfig } from '../lib/engines';
   import { applyUi } from '../lib/theme';
   import type { Config, EventMap, EventName, SessionSnapshot } from '../lib/types';
+  import HistoryMenu from './HistoryMenu.svelte';
   import LangPicker from './LangPicker.svelte';
   import ResultSection from './ResultSection.svelte';
   import Skeleton from './Skeleton.svelte';
@@ -20,7 +21,11 @@
   let pinned = $state(false);
   let toast = $state({ text: '', shown: false });
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  let menuNeed = $state(0);
+  let langNeed = $state(0);
+  let historyNeed = $state(0);
+  const menuNeed = $derived(Math.max(langNeed, historyNeed));
+  let historyOpen = $state(false);
+  let historyMenu = $state<HistoryMenu>();
 
   let rootEl = $state<HTMLElement>();
   let stripEl = $state<HTMLElement>();
@@ -101,6 +106,8 @@
         return setConfig(p);
       case 'session:start':
         return s.start(p);
+      case 'session:restore':
+        return s.fromSnapshot(p);
       case 'ocr:result':
         s.ocrResult(p);
         if (s.langChangedEarly && s.text.trim()) {
@@ -135,7 +142,17 @@
     let disposed = false;
     const subs: Unlisten[] = [];
     let buffer: Array<[EventName, unknown]> | null = [];
-    const names: EventName[] = ['session:start', 'ocr:result', 'ocr:error', 'tr:start', 'tr:delta', 'tr:done', 'tr:error', 'config:changed'];
+    const names: EventName[] = [
+      'session:start',
+      'session:restore',
+      'ocr:result',
+      'ocr:error',
+      'tr:start',
+      'tr:delta',
+      'tr:done',
+      'tr:error',
+      'config:changed',
+    ];
 
     (async () => {
       // Subscribe first, then catch up: nothing emitted in between is lost.
@@ -309,7 +326,11 @@
     const ctrl = e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
     if (e.key === 'Escape') {
       e.preventDefault();
-      api.popupHide().catch(() => {});
+      if (historyOpen) historyMenu?.toggle();
+      else api.popupHide().catch(() => {});
+    } else if (ctrl && e.code === 'KeyH') {
+      e.preventDefault();
+      historyMenu?.toggle();
     } else if (ctrl && e.code === 'KeyP') {
       e.preventDefault();
       togglePin();
@@ -384,7 +405,7 @@
         detected={s.detectedLang}
         fallback={langFallback}
         onchange={changeLangs}
-        onneed={(px) => (menuNeed = px)}
+        onneed={(px) => (langNeed = px)}
       />
     {:else}
       <span class="strip-title" data-tauri-drag-region>
@@ -392,6 +413,7 @@
       </span>
     {/if}
     <span class="grow" data-tauri-drag-region></span>
+    <HistoryMenu bind:this={historyMenu} bind:open={historyOpen} onneed={(px) => (historyNeed = px)} />
     <button
       class="icon-btn"
       aria-pressed={pinned}

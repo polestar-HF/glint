@@ -45,6 +45,8 @@ const MAP = {
   'eye-off': 'eye-off',
   plus: 'add',
   trash: 'trash',
+  history: 'history',
+  download: 'download',
 };
 
 function fetchSprite() {

@@ -280,8 +280,25 @@ pub fn start_selection(app: &AppHandle) {
 
         let app2 = app.clone();
         let source = cfg.translate.source_lang.clone();
+        let detected_for_history = detected.clone();
         let task = tauri::async_runtime::spawn(async move {
-            let engines = translate(&app2, session_id, text, source, target).await;
+            let engines = translate(
+                &app2,
+                session_id,
+                text.clone(),
+                source.clone(),
+                target.clone(),
+            )
+            .await;
+            record_translate_history(
+                &app2,
+                session_id,
+                SourceOrigin::Selection,
+                source,
+                target,
+                detected_for_history,
+                text,
+            );
             app2.state::<AppState>().perf.record(Sample {
                 engines,
                 ..Default::default()
@@ -330,6 +347,113 @@ pub fn start_input(app: &AppHandle) {
         .map(|m| (m.work_area, m.scale as f64))
         .unwrap_or_else(|_| (fallback_work_area(), 1.0));
     popup::show_at(app, popup::anchor_centered(work_area, scale));
+}
+
+/// Restores a saved history item into the current popup session without making network calls.
+pub fn restore_history_entry(app: &AppHandle, id: u64) -> bool {
+    let state = app.state::<AppState>();
+    let Some(entry) = state.history.get(id) else {
+        return false;
+    };
+    state.abort_session_task();
+    let session_id = state.next_session_id();
+    let mut snapshot = SessionSnapshot::new(
+        session_id,
+        entry.mode,
+        entry.origin,
+        entry.source_lang,
+        entry.target_lang,
+    );
+    snapshot.ocr.status = Status::Done;
+    snapshot.text = Some(entry.text);
+    snapshot.detected_lang = entry.detected_lang;
+    snapshot.translations = entry
+        .translations
+        .into_iter()
+        .map(|t| TranslationState {
+            engine_id: t.engine_id,
+            engine_name: t.engine_name,
+            status: Status::Done,
+            text: t.text,
+            delta_count: 0,
+            message: None,
+            code: None,
+            retry_after_secs: None,
+            elapsed_ms: None,
+            first_token_ms: None,
+            started: None,
+        })
+        .collect();
+    state.set_session(snapshot.clone());
+    let _ = app.emit("session:restore", snapshot);
+    true
+}
+
+fn record_ocr_history(
+    app: &AppHandle,
+    source_lang: String,
+    target_lang: String,
+    detected_lang: Option<String>,
+    text: String,
+) {
+    let state = app.state::<AppState>();
+    let cfg = state.config();
+    if !cfg.history.enabled {
+        return;
+    }
+    state.history.record(
+        cfg.history.max_entries,
+        crate::history::NewHistoryEntry {
+            mode: Mode::Ocr,
+            origin: SourceOrigin::Ocr,
+            source_lang,
+            target_lang,
+            detected_lang,
+            text,
+            translations: Vec::new(),
+        },
+    );
+}
+
+fn record_translate_history(
+    app: &AppHandle,
+    session_id: u64,
+    origin: SourceOrigin,
+    source_lang: String,
+    target_lang: String,
+    detected_lang: Option<String>,
+    text: String,
+) {
+    let state = app.state::<AppState>();
+    let cfg = state.config();
+    if !cfg.history.enabled {
+        return;
+    }
+    let translations = state
+        .update_session(session_id, |s| {
+            s.translations
+                .iter()
+                .filter(|t| t.status == Status::Done && !t.text.trim().is_empty())
+                .map(|t| crate::history::HistoryTranslation {
+                    engine_id: t.engine_id.clone(),
+                    engine_name: t.engine_name.clone(),
+                    text: t.text.clone(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    state.history.record(
+        cfg.history.max_entries,
+        crate::history::NewHistoryEntry {
+            mode: Mode::Translate,
+            origin,
+            source_lang,
+            target_lang,
+            detected_lang,
+            text,
+            translations,
+        },
+    );
 }
 
 fn capture_sample(t: &CaptureTimings) -> Sample {
@@ -468,6 +592,13 @@ fn run_session(app: &AppHandle, sel: Selection, timings: CaptureTimings, request
                     Some(sel.scale),
                 );
             } else {
+                record_ocr_history(
+                    &app,
+                    cfg.translate.source_lang.clone(),
+                    cfg.translate.target_lang.clone(),
+                    result.detected_lang.clone(),
+                    result.text.clone(),
+                );
                 match app.clipboard().write_text(result.text.clone()) {
                     Ok(()) => {
                         show_toast(
@@ -513,6 +644,16 @@ fn run_session(app: &AppHandle, sel: Selection, timings: CaptureTimings, request
         });
         let _ = app.emit("ocr:result", payload);
 
+        if mode == Mode::Ocr && !result.text.trim().is_empty() {
+            record_ocr_history(
+                &app,
+                cfg.translate.source_lang.clone(),
+                cfg.translate.target_lang.clone(),
+                result.detected_lang.clone(),
+                result.text.clone(),
+            );
+        }
+
         if mode == Mode::Translate && !result.text.trim().is_empty() {
             let target = effective_target(
                 &cfg.translate.source_lang,
@@ -541,11 +682,20 @@ fn run_session(app: &AppHandle, sel: Selection, timings: CaptureTimings, request
             sample.engines = translate(
                 &app,
                 session_id,
-                result.text,
+                result.text.clone(),
                 cfg.translate.source_lang.clone(),
-                target,
+                target.clone(),
             )
             .await;
+            record_translate_history(
+                &app,
+                session_id,
+                SourceOrigin::Ocr,
+                cfg.translate.source_lang.clone(),
+                target,
+                result.detected_lang.clone(),
+                result.text,
+            );
         }
         state.perf.record(sample);
     });
@@ -580,11 +730,19 @@ pub fn retranslate(app: &AppHandle, text: String, source: String, target: String
         &source,
         &target,
         text.clone(),
-        detected,
+        detected.clone(),
     );
     let app2 = app.clone();
     let task = tauri::async_runtime::spawn(async move {
-        let engines = translate(&app2, session_id, text, source, target).await;
+        let engines = translate(
+            &app2,
+            session_id,
+            text.clone(),
+            source.clone(),
+            target.clone(),
+        )
+        .await;
+        record_translate_history(&app2, session_id, origin, source, target, detected, text);
         let sample = Sample {
             engines,
             ..Default::default()
@@ -672,10 +830,26 @@ pub fn retranslate_engine(
     if !state.is_current_session(session_id) {
         return;
     }
+    let Some((origin, detected)) = state
+        .session_snapshot()
+        .filter(|s| s.session_id == session_id)
+        .map(|s| (s.origin, s.detected_lang))
+    else {
+        return;
+    };
     let app = app.clone();
     // Not tracked as the session task: a retry must not abort the other engines.
     tauri::async_runtime::spawn(async move {
-        translate_with(&app, session_id, text, source, target, Some(&engine_id)).await;
+        translate_with(
+            &app,
+            session_id,
+            text.clone(),
+            source.clone(),
+            target.clone(),
+            Some(&engine_id),
+        )
+        .await;
+        record_translate_history(&app, session_id, origin, source, target, detected, text);
     });
 }
 

@@ -173,6 +173,160 @@ html.preview-hidden #app {
   outline-offset: -2px;
 }
 
+/* ── History menu (flyout) ────────────────────────────────────────────────── */
+.history-menu {
+  position: absolute;
+  z-index: 22;
+  top: 42px;
+  right: 10px;
+  width: min(calc(100% - 20px), 388px);
+  padding: 6px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--stroke-flyout);
+  background: var(--bg-flyout);
+  box-shadow: var(--shadow-flyout), var(--highlight-top);
+  animation: flyout-in var(--dur-2) var(--ease-out);
+  outline: none;
+}
+.history-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 4px 6px 8px;
+}
+.history-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-small);
+  font-size: var(--fs-caption);
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.history-count {
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  corner-shape: round;
+  background: var(--bg-subtle-hover);
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+}
+.history-confirm-label {
+  font-family: var(--font-small);
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+}
+.history-danger {
+  color: var(--critical);
+}
+.history-search-wrap {
+  padding: 0 4px 6px;
+}
+.history-search {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--stroke-card);
+  background: var(--bg-control);
+  font-size: 12.5px;
+  color: var(--text-1);
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-1) var(--ease-std);
+}
+.history-search::placeholder {
+  color: var(--text-3);
+}
+.history-search:focus {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 248px;
+  overflow-y: auto;
+}
+.history-empty {
+  padding: 22px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.history-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--r-sm);
+  transition: background-color var(--dur-1) var(--ease-std);
+}
+.history-row:hover,
+.history-row:focus-within {
+  background: var(--bg-subtle-hover);
+}
+.history-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  text-align: left;
+  border-radius: var(--r-sm);
+}
+.history-pick:focus-visible {
+  outline-offset: -2px;
+}
+.history-src,
+.history-tr {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-src {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-1);
+}
+.history-tr {
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--text-2);
+}
+.history-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-small);
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-3);
+}
+.history-del {
+  flex: none;
+  margin-right: 4px;
+  opacity: 0;
+  color: var(--text-3);
+  transition:
+    opacity var(--dur-1) var(--ease-std),
+    color var(--dur-1) var(--ease-std);
+}
+.history-row:hover .history-del,
+.history-row:focus-within .history-del {
+  opacity: 1;
+}
+.history-del:hover {
+  color: var(--critical);
+}
+
 @keyframes flyout-in {
   from {
     opacity: 0;

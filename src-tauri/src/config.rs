@@ -15,6 +15,7 @@ pub struct Config {
     pub translate: Translate,
     pub ui: Ui,
     pub overlay: Overlay,
+    pub history: HistoryConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -22,6 +23,7 @@ pub struct Config {
 pub struct General {
     pub ui_language: String,
     pub autostart: bool,
+    pub check_updates: bool,
 }
 
 impl Default for General {
@@ -29,6 +31,23 @@ impl Default for General {
         Self {
             ui_language: "zh-CN".into(),
             autostart: false,
+            check_updates: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HistoryConfig {
+    pub enabled: bool,
+    pub max_entries: usize,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_entries: 100,
         }
     }
 }
@@ -155,13 +174,37 @@ pub fn config_path(config_dir: &Path) -> PathBuf {
 
 /// Load config, falling back to defaults when missing or unreadable (a broken file is kept
 /// aside as `config.json.bak` so the user's keys are not silently lost).
+///
+/// Decrypts DPAPI-protected API keys into memory; on Windows, legacy plaintext keys are
+/// migrated to DPAPI on disk automatically.
 pub fn load(path: &Path) -> Config {
     let raw = match std::fs::read_to_string(path) {
         Ok(raw) => raw,
         Err(_) => return Config::default(),
     };
     match parse_config(&raw) {
-        Ok(cfg) => cfg,
+        Ok(mut cfg) => {
+            let stats = crate::secrets::decrypt_config(&mut cfg);
+            if stats.unreadable > 0 {
+                log::warn!(
+                    "{} DPAPI-protected API secret(s) could not be decrypted and were cleared",
+                    stats.unreadable
+                );
+            }
+            #[cfg(windows)]
+            if stats.migrated_plaintext > 0 {
+                log::info!(
+                    "migrating {} plaintext API secret(s) to Windows DPAPI",
+                    stats.migrated_plaintext
+                );
+                if let Err(e) = save(path, &cfg) {
+                    log::warn!("failed to persist DPAPI-migrated config: {e}");
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = stats.migrated_plaintext;
+            cfg
+        }
         Err(e) => {
             log::warn!("config parse failed ({e}); using defaults");
             let _ = std::fs::copy(path, path.with_extension("json.bak"));
@@ -218,12 +261,14 @@ fn clear_upgraded_hotkey_collisions(hk: &mut Hotkeys, raw: &serde_json::Value) {
 }
 
 /// Write atomically (temp file + rename) so a crash never leaves a truncated config.
+/// Non-empty engine secrets are encrypted with Windows DPAPI before hitting disk.
 pub fn save(path: &Path, cfg: &Config) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    let disk_cfg = crate::secrets::encrypt_config(cfg);
     let tmp = path.with_extension("json.tmp");
-    let json = serde_json::to_vec_pretty(cfg).map_err(std::io::Error::other)?;
+    let json = serde_json::to_vec_pretty(&disk_cfg).map_err(std::io::Error::other)?;
     std::fs::write(&tmp, json)?;
     std::fs::rename(&tmp, path)
 }
@@ -249,6 +294,9 @@ mod tests {
         let cfg = parse_config(r#"{"ui":{"fontSize":16}}"#).unwrap();
         assert_eq!(cfg.ui.font_size, 16);
         assert_eq!(cfg.ui.theme, "system");
+        assert!(cfg.general.check_updates);
+        assert!(cfg.history.enabled);
+        assert_eq!(cfg.history.max_entries, 100);
         assert_eq!(cfg.hotkeys.translate, "Alt+Q");
         assert_eq!(cfg.hotkeys.selection, "Alt+E");
         assert_eq!(cfg.hotkeys.input, "Alt+T");

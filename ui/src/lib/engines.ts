@@ -209,7 +209,7 @@ export function defaultConfig(): Config {
     ...extra,
   });
   return {
-    general: { uiLanguage: 'zh-CN', autostart: false },
+    general: { uiLanguage: 'zh-CN', autostart: false, checkUpdates: true },
     hotkeys: { translate: 'Alt+Q', ocr: 'Alt+W', silentOcr: 'Alt+Shift+W', selection: 'Alt+E', input: 'Alt+T' },
     ocr: { engine: 'paddle', mergeLines: true, idleUnloadSecs: 900 },
     translate: {
@@ -228,6 +228,7 @@ export function defaultConfig(): Config {
     },
     ui: { theme: 'system', fontSize: 14, accent: '#0E8CB8', closeOnBlur: false, popupIdleDestroySecs: 600, showTimings: false },
     overlay: { snapWindows: true, magnifier: true },
+    history: { enabled: true, maxEntries: 100 },
   };
 }
 
@@ -246,5 +247,6 @@ export function normalizeConfig(c: Partial<Config> | null | undefined): Config {
     },
     ui: { ...d.ui, ...c.ui },
     overlay: { ...d.overlay, ...c.overlay },
+    history: { ...d.history, ...c.history },
   };
 }

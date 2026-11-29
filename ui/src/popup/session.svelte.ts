@@ -282,6 +282,7 @@ export class Session {
       this.ocrStatus = 'done';
       this.text = s.text;
       if (s.origin !== 'input' || s.translations.length > 0) {
+        this.ocrText = s.text;
         this.submittedText = s.text;
       }
       if (s.detectedLang !== undefined) this.detectedLang = normalizeDetected(s.detectedLang);

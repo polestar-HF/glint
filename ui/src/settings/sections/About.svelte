@@ -4,6 +4,7 @@
   import Icon from '../../lib/Icon.svelte';
   import { api } from '../../lib/ipc';
   import { t, type MessageKey } from '../../lib/i18n.svelte';
+  import type { UpdateInfo } from '../../lib/types';
   import Group from '../controls/Group.svelte';
   import PerfCard from './PerfCard.svelte';
 
@@ -22,9 +23,29 @@
   ];
 
   let version = $state('');
+  let checking = $state(false);
+  let update = $state<UpdateInfo | null>(null);
+  let updateErr = $state('');
+
   onMount(() => {
     api.appVersion().then((v) => (version = v), () => {});
+    api.getCachedUpdate().then((u) => {
+      if (u) update = u;
+    }, () => {});
   });
+
+  async function checkUpdate() {
+    if (checking) return;
+    checking = true;
+    updateErr = '';
+    try {
+      update = await api.checkUpdate(true);
+    } catch (e) {
+      updateErr = String(e);
+    } finally {
+      checking = false;
+    }
+  }
 </script>
 
 <div class="hero">
@@ -39,6 +60,46 @@
     <div class="tagline">{t('about.tagline')}</div>
   </div>
 </div>
+
+<Group>
+  <div class="update-row">
+    <div class="update-status">
+      {#if checking}
+        <span class="update-label">{t('about.checking')}</span>
+      {:else if updateErr}
+        <span class="update-label err">
+          <Icon name="alert" />{t('about.checkFailed')}
+        </span>
+        <span class="update-sub" title={updateErr}>{updateErr}</span>
+      {:else if update?.hasUpdate}
+        <span class="update-label has-update">{t('about.updateAvailable', { v: update.latestVersion })}</span>
+      {:else if update}
+        <span class="update-label ok">
+          <Icon name="check" />{t('about.upToDate')}
+        </span>
+      {:else}
+        <span class="update-label">{t('about.checkUpdate')}</span>
+      {/if}
+    </div>
+    <div class="update-actions">
+      {#if update?.hasUpdate && !checking}
+        <button class="btn sm accent" onclick={() => api.openUrl(update!.installerUrl || update!.releaseUrl).catch(() => {})}>
+          <Icon name="download" />{t('about.downloadInstaller')}
+        </button>
+        <button class="btn sm subtle" onclick={() => api.openUrl(update!.releaseUrl).catch(() => {})}>
+          {t('about.viewRelease')}
+        </button>
+      {:else}
+        <button class="btn sm" disabled={checking} onclick={checkUpdate}>
+          {checking ? t('about.checking') : updateErr ? t('about.retry') : t('about.checkUpdate')}
+        </button>
+      {/if}
+    </div>
+  </div>
+  {#if update?.hasUpdate && update.notes}
+    <div class="update-notes">{update.notes}</div>
+  {/if}
+</Group>
 
 <Group>
   {#each links as l (l.label)}
@@ -64,6 +125,14 @@
   <div class="kv">
     <span>{t('about.configFile')}</span>
     <span class="v path">%APPDATA%\Glint\config.json</span>
+  </div>
+  <div class="kv">
+    <span>{t('about.historyFile')}</span>
+    <span class="v path">%APPDATA%\Glint\history.json</span>
+  </div>
+  <div class="kv">
+    <span>{t('about.keyProtection')}</span>
+    <span class="v">{t('about.keyProtectionValue')}</span>
   </div>
 </Group>
 
@@ -114,6 +183,73 @@
     line-height: 1;
     font-weight: 600;
     color: var(--accent);
+  }
+  .update-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 48px;
+    padding: 10px 16px;
+  }
+  .update-status {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .update-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+    color: var(--text-1);
+  }
+  .update-label.has-update {
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .update-label.ok {
+    color: var(--text-2);
+  }
+  .update-label.ok :global(.icon) {
+    color: var(--accent);
+  }
+  .update-label.err {
+    color: var(--critical);
+  }
+  .update-sub {
+    font-size: 12px;
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .update-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn.accent {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    gap: 6px;
+  }
+  .btn.accent:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+  .update-notes {
+    max-height: 120px;
+    overflow-y: auto;
+    padding: 10px 16px 12px;
+    font-size: 12.5px;
+    line-height: 18px;
+    color: var(--text-2);
+    white-space: pre-wrap;
+    user-select: text;
   }
   .link-row {
     display: flex;

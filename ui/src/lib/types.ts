@@ -19,7 +19,7 @@ export interface EngineConfig {
 }
 
 export interface Config {
-  general: { uiLanguage: UiLanguage; autostart: boolean };
+  general: { uiLanguage: UiLanguage; autostart: boolean; checkUpdates: boolean };
   hotkeys: { translate: string; ocr: string; silentOcr: string; selection: string; input: string };
   ocr: { engine: 'paddle' | 'windows'; mergeLines: boolean; idleUnloadSecs: number };
   translate: {
@@ -38,6 +38,7 @@ export interface Config {
     showTimings?: boolean;
   };
   overlay: { snapWindows: boolean; magnifier: boolean };
+  history: { enabled: boolean; maxEntries: number };
 }
 
 export interface OcrLine {
@@ -119,6 +120,7 @@ export interface TrError {
 
 export interface EventMap {
   'session:start': SessionStart;
+  'session:restore': SessionSnapshot;
   'ocr:result': OcrResultEvent;
   'ocr:error': OcrErrorEvent;
   'tr:start': TrStart;
@@ -165,6 +167,37 @@ export interface SessionSnapshot {
   translations: SnapshotTranslation[];
   /** v0.2. */
   timings?: CaptureTimings | null;
+}
+
+// ── History & Updates ───────────────────────────────────────────────────────
+
+export interface HistoryTranslation {
+  engineId: string;
+  engineName: string;
+  text: string;
+}
+
+export interface HistoryEntry {
+  id: number;
+  /** Unix timestamp in seconds. */
+  at: number;
+  mode: Mode;
+  origin: SourceOrigin;
+  sourceLang: string;
+  targetLang: string;
+  detectedLang?: string | null;
+  text: string;
+  translations: HistoryTranslation[];
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  installerUrl?: string | null;
+  publishedAt?: string | null;
+  notes: string;
 }
 
 // ── Performance stats (v0.2) ────────────────────────────────────────────────

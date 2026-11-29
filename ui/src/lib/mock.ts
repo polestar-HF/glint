@@ -11,7 +11,17 @@
 
 import { defaultConfig, normalizeConfig } from './engines';
 import type { Backend } from './ipc';
-import type { Config, EngineConfig, EventMap, EventName, Mode, PerfStats, SessionSnapshot } from './types';
+import type {
+  Config,
+  EngineConfig,
+  EventMap,
+  EventName,
+  HistoryEntry,
+  Mode,
+  PerfStats,
+  SessionSnapshot,
+  UpdateInfo,
+} from './types';
 
 const q = new URLSearchParams(location.search);
 const scene = q.get('scene') ?? 'live';
@@ -84,6 +94,57 @@ export function createMockBackend(): Backend {
   const cold = q.get('cold') === '1';
   const coldLoad = cold ? { loadMs: 1046 } : {};
   let perf: PerfStats = q.get('perf') === 'empty' ? emptyPerf() : samplePerf();
+  const nowSec = Math.floor(Date.now() / 1000);
+  let history: HistoryEntry[] = [
+    {
+      id: 3,
+      at: nowSec - 180,
+      mode: 'translate',
+      origin: 'selection',
+      sourceLang: 'auto',
+      targetLang: 'zh-Hans',
+      detectedLang: 'en',
+      text: SOURCE_EN,
+      translations: [
+        { engineId: 'claude', engineName: 'Claude', text: OUT.claude },
+        { engineId: 'google', engineName: 'Google 翻译', text: OUT.google },
+      ],
+    },
+    {
+      id: 2,
+      at: nowSec - 2400,
+      mode: 'translate',
+      origin: 'input',
+      sourceLang: 'auto',
+      targetLang: 'en',
+      detectedLang: 'zh-Hans',
+      text: '按快捷键打开输入框即可直接翻译。',
+      translations: [{ engineId: 'claude', engineName: 'Claude', text: 'Press the shortcut to open the input box and translate directly.' }],
+    },
+    {
+      id: 1,
+      at: nowSec - 86400,
+      mode: 'ocr',
+      origin: 'ocr',
+      sourceLang: 'auto',
+      targetLang: 'zh-Hans',
+      detectedLang: 'zh-Hans',
+      text: SOURCE_ZH,
+      translations: [],
+    },
+  ];
+  let cachedUpdate: UpdateInfo | null =
+    q.get('update') === '1'
+      ? {
+          currentVersion: '0.2.8',
+          latestVersion: '0.2.9',
+          hasUpdate: true,
+          releaseUrl: 'https://github.com/polestar-HF/glint/releases/tag/v0.2.9',
+          installerUrl: 'https://github.com/polestar-HF/glint/releases/download/v0.2.9/Glint_0.2.9_x64-setup.exe',
+          publishedAt: '2026-11-29T06:00:00Z',
+          notes: '新增轻量历史记录、应用内检查更新与 Windows DPAPI 密钥加密。',
+        }
+      : null;
 
   function emit<K extends EventName>(event: K, payload: EventMap[K]) {
     track(event, payload);
@@ -93,6 +154,10 @@ export function createMockBackend(): Backend {
   /** Mirrors what the Rust side would keep for get_session_snapshot. */
   function track<K extends EventName>(event: K, p: EventMap[K]) {
     const any = p as unknown as Record<string, unknown>;
+    if (event === 'session:restore') {
+      snapshot = structuredClone(p as EventMap['session:restore']);
+      return;
+    }
     if (event === 'session:start') {
       const s = p as EventMap['session:start'];
       const ready = s.origin === 'selection' || s.origin === 'input';
@@ -348,6 +413,64 @@ export function createMockBackend(): Backend {
     },
     start_capture: ({ mode }) => runSession(mode as Mode),
     start_input: () => runInputSession(),
+    get_history: () => structuredClone(history),
+    delete_history_entry: ({ id }) => {
+      const before = history.length;
+      history = history.filter((h) => h.id !== Number(id));
+      return history.length < before;
+    },
+    clear_history: () => {
+      history = [];
+    },
+    load_history_entry: ({ id }) => {
+      const entry = history.find((h) => h.id === Number(id));
+      if (!entry) return false;
+      const nextId = ++sessionId;
+      const snap: SessionSnapshot = {
+        sessionId: nextId,
+        mode: entry.mode,
+        origin: entry.origin,
+        sourceLang: entry.sourceLang,
+        targetLang: entry.targetLang,
+        text: entry.text,
+        detectedLang: entry.detectedLang ?? null,
+        ocr: { status: 'done' },
+        translations: entry.translations.map((tr) => ({
+          engineId: tr.engineId,
+          engineName: tr.engineName,
+          status: 'done',
+          text: tr.text,
+        })),
+      };
+      emit('session:restore', snap);
+      return true;
+    },
+    get_cached_update: () => (cachedUpdate ? structuredClone(cachedUpdate) : null),
+    check_update: async ({ force }) => {
+      if (!force && cachedUpdate) return structuredClone(cachedUpdate);
+      await sleep(360);
+      cachedUpdate =
+        q.get('update') === '1'
+          ? {
+              currentVersion: '0.2.8',
+              latestVersion: '0.2.9',
+              hasUpdate: true,
+              releaseUrl: 'https://github.com/polestar-HF/glint/releases/tag/v0.2.9',
+              installerUrl: 'https://github.com/polestar-HF/glint/releases/download/v0.2.9/Glint_0.2.9_x64-setup.exe',
+              publishedAt: '2026-11-29T06:00:00Z',
+              notes: '新增轻量历史记录、应用内检查更新与 Windows DPAPI 密钥加密。',
+            }
+          : {
+              currentVersion: '0.2.8',
+              latestVersion: '0.2.8',
+              hasUpdate: false,
+              releaseUrl: 'https://github.com/polestar-HF/glint/releases/tag/v0.2.8',
+              installerUrl: null,
+              publishedAt: '2026-11-28T16:00:00Z',
+              notes: '',
+            };
+      return structuredClone(cachedUpdate);
+    },
     open_settings: () => void window.open('settings.html', '_blank'),
     check_hotkey: ({ accelerator }) => (/^ctrl\+alt\+a$/i.test(String(accelerator)) ? 'in_use' : 'ok'),
     hotkeys_suspend: () => null,

@@ -89,6 +89,7 @@ events whose session id is not the latest.
 | Event | Payload |
 |---|---|
 | `session:start` | `{ sessionId, mode: "translate"\|"ocr", origin?: "ocr"\|"selection"\|"input", sourceLang, targetLang, text?, detectedLang?, timings? }` |
+| `session:restore` | a full `SessionSnapshot` (emitted when restoring an item from local history) |
 | `ocr:result` | `{ sessionId, text, lines: [{text, box:[x,y,w,h], confidence}], detectedLang, elapsedMs, engine }` |
 | `ocr:error` | `{ sessionId, message }` |
 | `tr:start` | `{ sessionId, engineId, engineName }` |
@@ -115,19 +116,27 @@ popup uses it to catch up.
 | `popup_resize` | `(height: f64) -> ()` (logical px; the UI reports its content height) |
 | `start_capture` | `(mode: "translate"\|"ocr") -> ()` |
 | `start_input` | `() -> ()` (opens or focuses the popup in quick-input mode) |
+| `get_history` | `() -> HistoryEntry[]` (newest first; persisted in `%APPDATA%\Glint\history.json`) |
+| `delete_history_entry` | `(id: u64) -> bool` |
+| `clear_history` | `() -> ()` |
+| `load_history_entry` | `(id: u64) -> bool` (replaces the active session snapshot and emits `session:restore`) |
+| `get_cached_update` | `() -> UpdateInfo \| null` (last update check result from startup or manual check) |
+| `check_update` | `(force?: bool) -> UpdateInfo` (queries GitHub Releases `latest` API) |
 | `open_settings` | `() -> ()` |
 
 ## Config
 
 The config file is `%APPDATA%\Glint\config.json`. The schema is implemented in
 `src-tauri/src/config.rs`. All keys are camelCase, and missing keys fall back to their
-defaults. API keys live in the same file under each engine's `apiKey` field. Encrypting
-them with DPAPI is planned for later.
+defaults. On Windows, non-empty `apiKey` and `apiSecret` values are encrypted on disk via
+Windows DPAPI (`CryptProtectData`, CurrentUser scope, stored as `"dpapi:<base64>"` in
+`src-tauri/src/secrets.rs`). Legacy plaintext keys are transparently migrated on load.
 
 ```jsonc
 {
   "general":  { "uiLanguage": "zh-CN",            // "zh-CN" | "en-US"
-                "autostart": false },
+                "autostart": false,
+                "checkUpdates": true },
   "hotkeys":  { "translate": "Alt+Q",             // screenshot → OCR → translate popup
                 "selection": "Alt+E",             // selected text → translate popup
                 "input": "Alt+T",                 // quick input popup → translate
@@ -145,7 +154,8 @@ them with DPAPI is planned for later.
                 "accent": "#1E6AC5",
                 "closeOnBlur": false,
                 "popupIdleDestroySecs": 600 },
-  "overlay":  { "snapWindows": true, "magnifier": true }
+  "overlay":  { "snapWindows": true, "magnifier": true },
+  "history":  { "enabled": true, "maxEntries": 100 }
 }
 ```
 
