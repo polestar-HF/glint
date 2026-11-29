@@ -262,6 +262,11 @@ pub fn start_selection(app: &AppHandle) {
         );
 
         let session_id = state.next_session_id();
+        log::info!(
+            "session {session_id}: selection via {:?} ({} chars)",
+            captured.method,
+            text.chars().count()
+        );
         begin_text_session(
             &app,
             session_id,
