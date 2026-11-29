@@ -274,13 +274,12 @@ pub fn start_selection(app: &AppHandle) {
             &cfg.translate.source_lang,
             &target,
             text.clone(),
-            detected,
+            detected.clone(),
         );
         popup::show_at(&app, anchor);
 
         let app2 = app.clone();
         let source = cfg.translate.source_lang.clone();
-        let detected_for_history = detected.clone();
         let task = tauri::async_runtime::spawn(async move {
             let engines = translate(
                 &app2,
@@ -296,7 +295,7 @@ pub fn start_selection(app: &AppHandle) {
                 SourceOrigin::Selection,
                 source,
                 target,
-                detected_for_history,
+                detected,
                 text,
             );
             app2.state::<AppState>().perf.record(Sample {
