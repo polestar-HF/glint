@@ -6,17 +6,25 @@
   import Row from '../controls/Row.svelte';
   import { store } from '../store.svelte';
 
-  type Key = 'translate' | 'ocr' | 'silentOcr';
+  type Key = 'translate' | 'selection' | 'input' | 'ocr' | 'silentOcr';
   type Msg = { text: string; tone: 'error' | 'info' } | null;
 
   const c = $derived(store.config!);
   const defaults = defaultConfig().hotkeys;
   const rows: Array<{ key: Key; title: MessageKey; desc: MessageKey }> = [
     { key: 'translate', title: 'hotkeys.translate', desc: 'hotkeys.translateDesc' },
+    { key: 'selection', title: 'hotkeys.selection', desc: 'hotkeys.selectionDesc' },
+    { key: 'input', title: 'hotkeys.input', desc: 'hotkeys.inputDesc' },
     { key: 'ocr', title: 'hotkeys.ocr', desc: 'hotkeys.ocrDesc' },
     { key: 'silentOcr', title: 'hotkeys.silentOcr', desc: 'hotkeys.silentOcrDesc' },
   ];
-  let messages = $state<Record<Key, Msg>>({ translate: null, ocr: null, silentOcr: null });
+  let messages = $state<Record<Key, Msg>>({
+    translate: null,
+    selection: null,
+    input: null,
+    ocr: null,
+    silentOcr: null,
+  });
 
   const others = (key: Key) =>
     rows.filter((r) => r.key !== key).map((r) => ({ name: t(r.title), acc: c.hotkeys[r.key] }));

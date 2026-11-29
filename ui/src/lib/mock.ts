@@ -95,7 +95,12 @@ export function createMockBackend(): Backend {
     const any = p as unknown as Record<string, unknown>;
     if (event === 'session:start') {
       const s = p as EventMap['session:start'];
-      snapshot = { ...s, ocr: { status: 'pending' }, translations: [] };
+      const ready = s.origin === 'selection' || s.origin === 'input';
+      snapshot = {
+        ...s,
+        ocr: { status: ready ? 'done' : 'pending' },
+        translations: [],
+      };
       return;
     }
     if (!snapshot || any.sessionId !== snapshot.sessionId) return;
@@ -209,11 +214,39 @@ export function createMockBackend(): Backend {
     });
   }
 
+  function runSelectionSession() {
+    const id = ++sessionId;
+    emit('session:start', {
+      sessionId: id,
+      mode: 'translate',
+      origin: 'selection',
+      sourceLang: config.translate.sourceLang,
+      targetLang: config.translate.targetLang,
+      text: SOURCE_EN,
+      detectedLang: 'en',
+    });
+    translateAll(id, 40);
+  }
+
+  function runInputSession() {
+    const id = ++sessionId;
+    emit('session:start', {
+      sessionId: id,
+      mode: 'translate',
+      origin: 'input',
+      sourceLang: config.translate.sourceLang,
+      targetLang: config.translate.targetLang,
+      text: '',
+      detectedLang: null,
+    });
+  }
+
   function runSession(mode: Mode) {
     const id = ++sessionId;
     emit('session:start', {
       sessionId: id,
       mode,
+      origin: 'ocr',
       sourceLang: config.translate.sourceLang,
       targetLang: config.translate.targetLang,
       timings: { hotkeyToOverlayMs: 58, captureMs: 21, overlayMs: 34 },
@@ -241,7 +274,9 @@ export function createMockBackend(): Backend {
 
   // Kick off the scene as soon as the backend exists; the popup catches up via snapshot.
   if (location.pathname.includes('popup')) {
-    runSession(scene === 'ocr' ? 'ocr' : 'translate');
+    if (scene === 'selection') runSelectionSession();
+    else if (scene === 'input') runInputSession();
+    else runSession(scene === 'ocr' ? 'ocr' : 'translate');
     if (frozen) runFrozen();
   }
   // Anything triggered by interaction afterwards runs in real time.
@@ -254,10 +289,19 @@ export function createMockBackend(): Backend {
       emit('config:changed', structuredClone(config));
     },
     get_session_snapshot: () => (snapshot ? structuredClone(snapshot) : null),
-    retranslate: ({ sourceLang, targetLang }) => {
+    retranslate: ({ text, sourceLang, targetLang }) => {
       const id = ++sessionId;
+      const origin = snapshot?.origin ?? 'ocr';
       setTimeout(() => {
-        emit('session:start', { sessionId: id, mode: 'translate', sourceLang: String(sourceLang), targetLang: String(targetLang) });
+        emit('session:start', {
+          sessionId: id,
+          mode: 'translate',
+          origin,
+          sourceLang: String(sourceLang),
+          targetLang: String(targetLang),
+          text: String(text ?? ''),
+          detectedLang: /[\u4e00-\u9fff]/.test(String(text ?? '')) ? 'zh-Hans' : 'en',
+        });
         translateAll(id, 20);
       }, 10);
       return id;
@@ -303,6 +347,7 @@ export function createMockBackend(): Backend {
       document.documentElement.style.setProperty('--preview-h', `${Math.round(Number(height))}px`);
     },
     start_capture: ({ mode }) => runSession(mode as Mode),
+    start_input: () => runInputSession(),
     open_settings: () => void window.open('settings.html', '_blank'),
     check_hotkey: ({ accelerator }) => (/^ctrl\+alt\+a$/i.test(String(accelerator)) ? 'in_use' : 'ok'),
     hotkeys_suspend: () => null,

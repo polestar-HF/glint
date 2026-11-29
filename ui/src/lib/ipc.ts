@@ -71,6 +71,7 @@ export const api = {
   popupHide: () => call<void>('popup_hide'),
   popupResize: (height: number) => call<void>('popup_resize', { height }),
   startCapture: (mode: Mode) => call<void>('start_capture', { mode }),
+  startInput: () => call<void>('start_input'),
   openSettings: () => call<void>('open_settings'),
   /** Contract change request #4. */
   checkHotkey: (accelerator: string) => call<HotkeyStatus>('check_hotkey', { accelerator }),

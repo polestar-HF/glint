@@ -8,6 +8,7 @@ import type {
   OcrResultEvent,
   SessionSnapshot,
   SessionStart,
+  SourceOrigin,
   TrDelta,
   TrDone,
   TrError,
@@ -38,11 +39,19 @@ export interface PredictedEngine {
   name: string;
 }
 
+function normalizeDetected(lang: string | null | undefined): string | null {
+  if (!lang) return null;
+  return lang === 'zh' ? 'zh-Hans' : lang;
+}
+
 export class Session {
   id = $state(0);
   mode = $state<Mode>('translate');
+  origin = $state<SourceOrigin>('ocr');
   sourceLang = $state('auto');
   targetLang = $state('zh-Hans');
+  /** Incremented whenever an input-mode session starts so the popup focuses the textarea. */
+  focusTick = $state(0);
 
   ocrStatus = $state<'pending' | 'done' | 'error'>('pending');
   ocrEngine = $state('');
@@ -50,7 +59,7 @@ export class Session {
   ocrMessage = $state('');
   detectedLang = $state<string | null>(null);
   lineCount = $state(0);
-  /** Text as OCR returned it. */
+  /** Text as OCR / selection returned it. */
   ocrText = $state('');
   /** Text the current translations were made from. */
   submittedText = $state('');
@@ -69,7 +78,11 @@ export class Session {
   /** Language changed while OCR was still running; translate again once text arrives. */
   langChangedEarly = false;
 
-  dirty = $derived(this.ocrStatus === 'done' && this.text.trim() !== this.submittedText.trim());
+  dirty = $derived(
+    this.ocrStatus === 'done' &&
+      this.text.trim().length > 0 &&
+      this.text.trim() !== this.submittedText.trim(),
+  );
   edited = $derived(this.ocrStatus === 'done' && this.submittedText !== this.ocrText);
   primary = $derived(this.results.find((r) => r.text && (r.status === 'done' || r.status === 'streaming')));
 
@@ -79,7 +92,13 @@ export class Session {
   private gate(sessionId: number): boolean {
     if (sessionId < this.id) return false;
     if (sessionId > this.id) {
-      this.start({ sessionId, mode: this.mode, sourceLang: this.sourceLang, targetLang: this.targetLang });
+      this.start({
+        sessionId,
+        mode: this.mode,
+        origin: this.origin,
+        sourceLang: this.sourceLang,
+        targetLang: this.targetLang,
+      });
     }
     return true;
   }
@@ -92,11 +111,13 @@ export class Session {
     if (p.sessionId < this.id) return;
     if (p.sessionId === this.id) {
       // Duplicate start (already applied from a snapshot, or the backend reporting the
-      // language pair it really uses once OCR has detected the text language): only
-      // refresh langs/mode.
+      // language pair it really uses once OCR/text detection has classified the text): only
+      // refresh langs/mode/origin.
       this.mode = p.mode;
+      if (p.origin) this.origin = p.origin;
       this.sourceLang = p.sourceLang;
       this.targetLang = p.targetLang;
+      if (p.detectedLang !== undefined) this.detectedLang = normalizeDetected(p.detectedLang);
       if (p.timings) this.captureTimings = p.timings;
       return;
     }
@@ -107,27 +128,53 @@ export class Session {
     this.langChangedEarly = false;
     const re = this.expectRetranslate;
     this.expectRetranslate = null;
+    const keepCollapsed = new Map(this.results.map((r) => [r.engineId, r.collapsed]));
+
     if (re) {
-      // Same source, new translations. OCR metadata stays as it was.
+      // Same source, new translations. OCR/origin metadata stays intact unless updated.
+      if (p.origin) this.origin = p.origin;
       this.ocrStatus = 'done';
       this.submittedText = re.text;
       this.text = re.text;
+      if (p.detectedLang !== undefined) this.detectedLang = normalizeDetected(p.detectedLang);
+      this.results = p.mode === 'translate' ? this.placeholders() : [];
     } else {
+      const origin: SourceOrigin = p.origin ?? 'ocr';
+      this.origin = origin;
       this.captureTimings = p.timings ?? null;
       this.ocrTimings = null;
-      this.ocrStatus = 'pending';
       this.ocrEngine = '';
       this.ocrElapsed = null;
       this.ocrMessage = '';
-      this.detectedLang = null;
       this.lineCount = 0;
-      this.ocrText = '';
-      this.submittedText = '';
-      this.text = '';
       this.sourceCollapsed = false;
+
+      if (origin === 'selection') {
+        const txt = p.text ?? '';
+        this.ocrStatus = 'done';
+        this.detectedLang = normalizeDetected(p.detectedLang);
+        this.ocrText = txt;
+        this.submittedText = txt;
+        this.text = txt;
+        this.results = p.mode === 'translate' && txt.trim() ? this.placeholders() : [];
+      } else if (origin === 'input') {
+        const txt = p.text ?? '';
+        this.ocrStatus = 'done';
+        this.detectedLang = normalizeDetected(p.detectedLang);
+        this.ocrText = '';
+        this.submittedText = '';
+        this.text = txt;
+        this.results = [];
+        this.focusTick += 1;
+      } else {
+        this.ocrStatus = 'pending';
+        this.detectedLang = null;
+        this.ocrText = '';
+        this.submittedText = '';
+        this.text = '';
+        this.results = p.mode === 'translate' ? this.placeholders() : [];
+      }
     }
-    const keepCollapsed = new Map(this.results.map((r) => [r.engineId, r.collapsed]));
-    this.results = p.mode === 'translate' ? this.placeholders() : [];
     for (const r of this.results) r.collapsed = keepCollapsed.get(r.engineId) ?? false;
   }
 
@@ -139,7 +186,7 @@ export class Session {
     this.ocrTimings = p.timings ?? null;
     // OCR reports a bare "zh" (it cannot tell scripts apart); the UI's language list has no such
     // code, so name it, and compare it with the target, as Simplified.
-    this.detectedLang = p.detectedLang === 'zh' ? 'zh-Hans' : p.detectedLang;
+    this.detectedLang = normalizeDetected(p.detectedLang);
     this.lineCount = p.lines?.length ?? 0;
     this.ocrText = p.text;
     this.submittedText = p.text;
@@ -222,12 +269,22 @@ export class Session {
     this.start({
       sessionId: s.sessionId,
       mode: s.mode,
+      origin: s.origin,
       sourceLang: s.sourceLang,
       targetLang: s.targetLang,
+      text: s.text,
+      detectedLang: s.detectedLang,
       timings: s.timings,
     });
     if (s.ocr.status === 'done' && s.ocr.result) {
       this.ocrResult({ sessionId: s.sessionId, ...s.ocr.result });
+    } else if (s.ocr.status === 'done' && s.text != null) {
+      this.ocrStatus = 'done';
+      this.text = s.text;
+      if (s.origin !== 'input' || s.translations.length > 0) {
+        this.submittedText = s.text;
+      }
+      if (s.detectedLang !== undefined) this.detectedLang = normalizeDetected(s.detectedLang);
     } else if (s.ocr.status === 'error') {
       this.ocrError({ sessionId: s.sessionId, message: s.ocr.message ?? '' });
     }

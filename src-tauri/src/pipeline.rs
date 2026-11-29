@@ -4,11 +4,15 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use glint_overlay::{Action, CaptureOverlayStats, Outcome, OverlayOptions, Selection};
+use glint_overlay::{
+    Action, CaptureOverlayStats, Outcome, OverlayOptions, PhysRect, Selection, ToastOptions,
+    ToastTheme, ToastTone,
+};
 use glint_translate::{EngineEvent, TranslateRequest};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
+use crate::config::Config;
 use crate::perf::{EngineSample, MonitorInfo, Sample};
 use crate::popup::{self, Anchor};
 use crate::session::*;
@@ -34,6 +38,67 @@ pub struct OverlayJob {
 
 fn ms(d: Duration) -> u64 {
     d.as_millis() as u64
+}
+
+fn is_en(cfg: &Config) -> bool {
+    cfg.general.ui_language.starts_with("en")
+}
+
+fn toast_theme(cfg: &Config) -> ToastTheme {
+    match cfg.ui.theme.as_str() {
+        "light" => ToastTheme::Light,
+        "dark" => ToastTheme::Dark,
+        _ => ToastTheme::System,
+    }
+}
+
+/// Shows a lightweight native Win32/Direct2D toast without touching WebView2.
+pub fn show_toast(
+    app: &AppHandle,
+    text: String,
+    tone: ToastTone,
+    duration_ms: u32,
+    work_area: Option<PhysRect>,
+    scale: Option<f32>,
+) {
+    let cfg = app.state::<AppState>().config();
+    glint_overlay::show_toast(ToastOptions {
+        text,
+        tone,
+        theme: toast_theme(&cfg),
+        duration_ms,
+        work_area,
+        scale,
+    });
+}
+
+pub(crate) fn format_silent_ocr_success(text: &str, en: bool) -> String {
+    let (count, preview) = glint_overlay::format_copy_preview(text, 28);
+    if preview.is_empty() {
+        if en {
+            format!("Copied {count} chars")
+        } else {
+            format!("已复制 {count} 字")
+        }
+    } else if en {
+        format!("Copied {count} chars · {preview}")
+    } else {
+        format!("已复制 {count} 字 · {preview}")
+    }
+}
+
+fn fallback_work_area() -> PhysRect {
+    PhysRect {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1040,
+    }
+}
+
+fn fallback_anchor() -> Anchor {
+    let wa = fallback_work_area();
+    popup::anchor_centered(wa, 1.0)
 }
 
 /// The overlay pumps its own Win32 message loop, so it runs on one long-lived thread of its
@@ -145,6 +210,123 @@ pub fn start_capture(app: &AppHandle, mode: CaptureMode) {
     }
 }
 
+/// Captures the currently selected text from the foreground app (UIA first, simulated copy
+/// fallback) and translates it in the popup. Shows a lightweight native toast if nothing is
+/// selected, avoiding any WebView2 creation.
+pub fn start_selection(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.capturing.load(Ordering::SeqCst) {
+        return;
+    }
+    if state.selecting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let captured = tokio::task::spawn_blocking(crate::selection::capture_selected_text)
+            .await
+            .unwrap_or_else(|_| crate::selection::SelectionCapture::empty());
+        let state = app.state::<AppState>();
+        state.selecting.store(false, Ordering::SeqCst);
+
+        let cfg = state.config();
+        let Some(text) = captured.text else {
+            let msg = if is_en(&cfg) {
+                "No text selected"
+            } else {
+                "未检测到选中文本"
+            };
+            show_toast(&app, msg.into(), ToastTone::Info, 1800, None, None);
+            return;
+        };
+
+        let anchor = captured
+            .rect
+            .and_then(|r| glint_overlay::anchor_for_rect(r).ok())
+            .or_else(|| glint_overlay::cursor_anchor().ok())
+            .map(|m| Anchor {
+                rect: m.rect,
+                work_area: m.work_area,
+                scale: m.scale as f64,
+            })
+            .unwrap_or_else(fallback_anchor);
+
+        // Pure-text language detection: ~0.05 ms, never loads ONNX models.
+        let detected = glint_ocr::postprocess::detect_lang(&text);
+        let target = effective_target(
+            &cfg.translate.source_lang,
+            detected.as_deref(),
+            &cfg.translate.target_lang,
+            &cfg.translate.secondary_lang,
+        );
+
+        let session_id = state.next_session_id();
+        begin_text_session(
+            &app,
+            session_id,
+            SourceOrigin::Selection,
+            &cfg.translate.source_lang,
+            &target,
+            text.clone(),
+            detected,
+        );
+        popup::show_at(&app, anchor);
+
+        let app2 = app.clone();
+        let source = cfg.translate.source_lang.clone();
+        let task = tauri::async_runtime::spawn(async move {
+            let engines = translate(&app2, session_id, text, source, target).await;
+            app2.state::<AppState>().perf.record(Sample {
+                engines,
+                ..Default::default()
+            });
+        });
+        state.replace_session_task(task);
+    });
+}
+
+/// Opens the popup in quick-input mode (upper-center of the active monitor, textarea focused).
+/// Re-triggering while already visible toggles closed if empty & focused, or re-focuses an
+/// unfocused draft.
+pub fn start_input(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.capturing.load(Ordering::SeqCst) {
+        return;
+    }
+    if popup::is_visible(app) {
+        if let Some(snap) = state.session_snapshot() {
+            if snap.origin == SourceOrigin::Input {
+                let empty = snap.text.as_deref().unwrap_or("").trim().is_empty();
+                if empty && popup::is_focused(app) {
+                    popup::hide(app);
+                } else {
+                    popup::focus(app);
+                }
+                return;
+            }
+        }
+    }
+
+    let cfg = state.config();
+    let session_id = state.next_session_id();
+    state.abort_session_task();
+    begin_text_session(
+        app,
+        session_id,
+        SourceOrigin::Input,
+        &cfg.translate.source_lang,
+        &cfg.translate.target_lang,
+        String::new(),
+        None,
+    );
+
+    let (work_area, scale) = glint_overlay::cursor_anchor()
+        .map(|m| (m.work_area, m.scale as f64))
+        .unwrap_or_else(|_| (fallback_work_area(), 1.0));
+    popup::show_at(app, popup::anchor_centered(work_area, scale));
+}
+
 fn capture_sample(t: &CaptureTimings) -> Sample {
     Sample {
         hotkey_to_overlay: t.hotkey_to_overlay_ms.map(|v| v as f64),
@@ -170,6 +352,7 @@ fn run_session(app: &AppHandle, sel: Selection, timings: CaptureTimings, request
             app,
             session_id,
             mode,
+            SourceOrigin::Ocr,
             &cfg.translate.source_lang,
             &cfg.translate.target_lang,
             Some(timings),
@@ -213,7 +396,21 @@ fn run_session(app: &AppHandle, sel: Selection, timings: CaptureTimings, request
                 state.perf.record(sample);
                 log::error!("ocr failed: {e:#}");
                 let message = ocr_user_message(&e);
-                if !silent {
+                if silent {
+                    let toast_msg = if is_en(&cfg) {
+                        "Text recognition failed".to_string()
+                    } else {
+                        message
+                    };
+                    show_toast(
+                        &app,
+                        toast_msg,
+                        ToastTone::Error,
+                        2400,
+                        Some(sel.work_area),
+                        Some(sel.scale),
+                    );
+                } else {
                     state.update_session(session_id, |s| {
                         s.ocr.status = Status::Error;
                         s.ocr.message = Some(message.clone());
@@ -250,9 +447,49 @@ fn run_session(app: &AppHandle, sel: Selection, timings: CaptureTimings, request
         );
 
         if silent {
-            if !result.text.is_empty() {
-                if let Err(e) = app.clipboard().write_text(result.text.clone()) {
-                    log::error!("clipboard write failed: {e}");
+            let en = is_en(&cfg);
+            if result.text.trim().is_empty() {
+                let msg = if en {
+                    "No text found"
+                } else {
+                    "未识别到文字"
+                };
+                show_toast(
+                    &app,
+                    msg.into(),
+                    ToastTone::Warning,
+                    1800,
+                    Some(sel.work_area),
+                    Some(sel.scale),
+                );
+            } else {
+                match app.clipboard().write_text(result.text.clone()) {
+                    Ok(()) => {
+                        show_toast(
+                            &app,
+                            format_silent_ocr_success(&result.text, en),
+                            ToastTone::Success,
+                            1800,
+                            Some(sel.work_area),
+                            Some(sel.scale),
+                        );
+                    }
+                    Err(e) => {
+                        log::error!("clipboard write failed: {e}");
+                        let msg = if en {
+                            "Could not copy to clipboard"
+                        } else {
+                            "写入剪贴板失败"
+                        };
+                        show_toast(
+                            &app,
+                            msg.into(),
+                            ToastTone::Error,
+                            2400,
+                            Some(sel.work_area),
+                            Some(sel.scale),
+                        );
+                    }
                 }
             }
             state.perf.record(sample);
@@ -287,8 +524,11 @@ fn run_session(app: &AppHandle, sel: Selection, timings: CaptureTimings, request
                     SessionStart {
                         session_id,
                         mode,
+                        origin: SourceOrigin::Ocr,
                         source_lang: cfg.translate.source_lang.clone(),
                         target_lang: target.clone(),
+                        text: None,
+                        detected_lang: None,
                         timings: Some(timings),
                     },
                 );
@@ -310,14 +550,33 @@ fn run_session(app: &AppHandle, sel: Selection, timings: CaptureTimings, request
     }
 }
 
-/// Start a translation-only session (popup edits, language switch).
+/// Start a translation-only session (popup edits, quick input submit, language switch).
 pub fn retranslate(app: &AppHandle, text: String, source: String, target: String) -> u64 {
     let state = app.state::<AppState>();
+    let cfg = state.config();
+    let origin = state
+        .session_snapshot()
+        .map(|s| s.origin)
+        .unwrap_or(SourceOrigin::Ocr);
+    let detected = glint_ocr::postprocess::detect_lang(&text);
+    let target = effective_target_for_retranslate(
+        &source,
+        detected.as_deref(),
+        &target,
+        &cfg.translate.target_lang,
+        &cfg.translate.secondary_lang,
+    );
+
     let session_id = state.next_session_id();
-    begin_session(app, session_id, Mode::Translate, &source, &target, None);
-    state.update_session(session_id, |s| {
-        s.ocr.status = Status::Done;
-    });
+    begin_text_session(
+        app,
+        session_id,
+        origin,
+        &source,
+        &target,
+        text.clone(),
+        detected,
+    );
     let app2 = app.clone();
     let task = tauri::async_runtime::spawn(async move {
         let engines = translate(&app2, session_id, text, source, target).await;
@@ -335,12 +594,13 @@ fn begin_session(
     app: &AppHandle,
     session_id: u64,
     mode: Mode,
+    origin: SourceOrigin,
     source: &str,
     target: &str,
     timings: Option<CaptureTimings>,
 ) {
     let state = app.state::<AppState>();
-    let mut snapshot = SessionSnapshot::new(session_id, mode, source.into(), target.into());
+    let mut snapshot = SessionSnapshot::new(session_id, mode, origin, source.into(), target.into());
     snapshot.timings = timings;
     state.set_session(snapshot);
     let _ = app.emit(
@@ -348,9 +608,48 @@ fn begin_session(
         SessionStart {
             session_id,
             mode,
+            origin,
             source_lang: source.into(),
             target_lang: target.into(),
+            text: None,
+            detected_lang: None,
             timings,
+        },
+    );
+}
+
+fn begin_text_session(
+    app: &AppHandle,
+    session_id: u64,
+    origin: SourceOrigin,
+    source: &str,
+    target: &str,
+    text: String,
+    detected_lang: Option<String>,
+) {
+    let state = app.state::<AppState>();
+    let mut snapshot = SessionSnapshot::new(
+        session_id,
+        Mode::Translate,
+        origin,
+        source.into(),
+        target.into(),
+    );
+    snapshot.ocr.status = Status::Done;
+    snapshot.text = Some(text.clone());
+    snapshot.detected_lang = detected_lang.clone();
+    state.set_session(snapshot);
+    let _ = app.emit(
+        "session:start",
+        SessionStart {
+            session_id,
+            mode: Mode::Translate,
+            origin,
+            source_lang: source.into(),
+            target_lang: target.into(),
+            text: Some(text),
+            detected_lang,
+            timings: None,
         },
     );
 }
@@ -638,9 +937,27 @@ pub fn effective_target(
     }
 }
 
+/// Bidirectional version of [`effective_target`] for `retranslate` (quick input & edits):
+/// when `source == "auto"` and the detected language already matches `target`, flips between
+/// the configured primary (`cfg_target`) and secondary (`cfg_secondary`) languages.
+pub fn effective_target_for_retranslate(
+    source: &str,
+    detected: Option<&str>,
+    target: &str,
+    cfg_target: &str,
+    cfg_secondary: &str,
+) -> String {
+    let fallback = if glint_translate::langs::same_lang(target, cfg_target) {
+        cfg_secondary
+    } else {
+        cfg_target
+    };
+    effective_target(source, detected, target, fallback)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::effective_target;
+    use super::{effective_target, effective_target_for_retranslate, format_silent_ocr_success};
 
     #[test]
     fn flips_to_secondary_when_source_is_target() {
@@ -663,6 +980,42 @@ mod tests {
         assert_eq!(
             effective_target("zh-Hant", None, "zh-Hans", "en"),
             "zh-Hans"
+        );
+    }
+
+    #[test]
+    fn retranslate_flips_bidirectionally_between_primary_and_secondary() {
+        // First Chinese input flips zh-Hans -> en.
+        assert_eq!(
+            effective_target_for_retranslate("auto", Some("zh"), "zh-Hans", "zh-Hans", "en"),
+            "en"
+        );
+        // Subsequent English input while target is still en flips back en -> zh-Hans.
+        assert_eq!(
+            effective_target_for_retranslate("auto", Some("en"), "en", "zh-Hans", "en"),
+            "zh-Hans"
+        );
+        // Japanese input while target is en stays en.
+        assert_eq!(
+            effective_target_for_retranslate("auto", Some("ja"), "en", "zh-Hans", "en"),
+            "en"
+        );
+        // Manual explicit source is never overridden.
+        assert_eq!(
+            effective_target_for_retranslate("ja", Some("zh"), "zh-Hans", "zh-Hans", "en"),
+            "zh-Hans"
+        );
+    }
+
+    #[test]
+    fn formats_silent_ocr_toast_copy() {
+        assert_eq!(
+            format_silent_ocr_success("Hello\nworld", false),
+            "已复制 10 字 · Hello world"
+        );
+        assert_eq!(
+            format_silent_ocr_success("Hello\nworld", true),
+            "Copied 10 chars · Hello world"
         );
     }
 }

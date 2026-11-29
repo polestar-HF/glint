@@ -14,18 +14,20 @@ use std::mem::size_of;
 use std::ptr::null_mut;
 
 use windows::core::BOOL;
-use windows::Win32::Foundation::{LPARAM, RECT, TRUE};
+use windows::Win32::Foundation::{LPARAM, POINT, RECT, TRUE};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors,
-    GdiFlush, GetDC, GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER,
-    BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, HMONITOR, MONITORINFO, SRCCOPY,
+    GdiFlush, GetDC, GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, ReleaseDC, SelectObject,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
+    HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 use crate::geom::Rect;
 use crate::win::{last_error, ThreadDpiScope};
-use crate::{MonitorFrame, OverlayError, Result};
+use crate::{MonitorAnchor, MonitorFrame, OverlayError, PhysRect, Result};
 
 struct MonitorDesc {
     rect: Rect,
@@ -40,6 +42,79 @@ pub fn wait_for_dwm_frame() {
     if unsafe { DwmFlush() }.is_err() {
         std::thread::sleep(std::time::Duration::from_millis(16));
     }
+}
+
+/// Returns the monitor work area, DPI scale, and a small virtual anchor rect at the current
+/// cursor position (all in physical virtual-desktop pixels).
+pub fn cursor_anchor() -> Result<MonitorAnchor> {
+    let _dpi = ThreadDpiScope::per_monitor_v2();
+    let mut pt = POINT::default();
+    // SAFETY: `pt` is a valid writable POINT.
+    unsafe { GetCursorPos(&mut pt) }
+        .map_err(|e| OverlayError::Capture(format!("GetCursorPos: {e}")))?;
+    // SAFETY: `pt` is in virtual-desktop physical coordinates; MONITOR_DEFAULTTONEAREST always
+    // resolves to a valid handle when any monitor exists.
+    let handle = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
+    let desc = monitor_desc(handle)?;
+    let cursor_h = (20.0 * desc.scale).round().max(1.0) as u32;
+    Ok(MonitorAnchor {
+        rect: PhysRect {
+            x: pt.x,
+            y: pt.y,
+            width: 1,
+            height: cursor_h,
+        },
+        work_area: desc.work.to_phys(),
+        scale: desc.scale,
+    })
+}
+
+/// Returns the monitor work area and DPI scale for the monitor closest to `rect`.
+pub fn anchor_for_rect(rect: PhysRect) -> Result<MonitorAnchor> {
+    let _dpi = ThreadDpiScope::per_monitor_v2();
+    let w = i32::try_from(rect.width).unwrap_or(i32::MAX).max(1);
+    let h = i32::try_from(rect.height).unwrap_or(i32::MAX).max(1);
+    let win_rect = RECT {
+        left: rect.x,
+        top: rect.y,
+        right: rect.x.saturating_add(w),
+        bottom: rect.y.saturating_add(h),
+    };
+    // SAFETY: `win_rect` is a valid RECT; MONITOR_DEFAULTTONEAREST picks the nearest monitor.
+    let handle = unsafe { MonitorFromRect(&win_rect, MONITOR_DEFAULTTONEAREST) };
+    let desc = monitor_desc(handle)?;
+    Ok(MonitorAnchor {
+        rect,
+        work_area: desc.work.to_phys(),
+        scale: desc.scale,
+    })
+}
+
+fn monitor_desc(handle: HMONITOR) -> Result<MonitorDesc> {
+    if handle.is_invalid() {
+        return Err(OverlayError::Capture("no monitor found".into()));
+    }
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` is a properly sized MONITORINFO with cbSize set.
+    if !unsafe { GetMonitorInfoW(handle, &mut info) }.as_bool() {
+        return Err(OverlayError::Capture(last_error("GetMonitorInfoW")));
+    }
+    let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
+    // SAFETY: out-pointers are locals.
+    if let Err(e) = unsafe { GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) } {
+        log::warn!("GetDpiForMonitor failed, assuming 96 DPI: {e}");
+        dpi_x = 96;
+    }
+    let r = info.rcMonitor;
+    let w = info.rcWork;
+    Ok(MonitorDesc {
+        rect: Rect::new(r.left, r.top, r.right, r.bottom),
+        work: Rect::new(w.left, w.top, w.right, w.bottom),
+        scale: dpi_x.max(1) as f32 / 96.0,
+    })
 }
 
 pub fn capture_all() -> Result<Vec<MonitorFrame>> {
@@ -108,30 +183,10 @@ fn enumerate_monitors() -> Result<Vec<MonitorDesc>> {
 
     let mut out = Vec::with_capacity(handles.len());
     for handle in handles {
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: `info` is a properly sized MONITORINFO with cbSize set.
-        if !unsafe { GetMonitorInfoW(handle, &mut info) }.as_bool() {
-            log::warn!("{}", last_error("GetMonitorInfoW"));
-            continue;
+        match monitor_desc(handle) {
+            Ok(desc) => out.push(desc),
+            Err(e) => log::warn!("{e}"),
         }
-        let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
-        // SAFETY: out-pointers are locals.
-        if let Err(e) =
-            unsafe { GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }
-        {
-            log::warn!("GetDpiForMonitor failed, assuming 96 DPI: {e}");
-            dpi_x = 96;
-        }
-        let r = info.rcMonitor;
-        let w = info.rcWork;
-        out.push(MonitorDesc {
-            rect: Rect::new(r.left, r.top, r.right, r.bottom),
-            work: Rect::new(w.left, w.top, w.right, w.bottom),
-            scale: dpi_x.max(1) as f32 / 96.0,
-        });
     }
     Ok(out)
 }

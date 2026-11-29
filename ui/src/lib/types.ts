@@ -1,6 +1,7 @@
 // IPC contract types. Source of truth: docs/ARCHITECTURE.md ("IPC" and "Config").
 
 export type Mode = 'translate' | 'ocr';
+export type SourceOrigin = 'ocr' | 'selection' | 'input';
 export type ThemeChoice = 'system' | 'light' | 'dark';
 export type UiLanguage = 'zh-CN' | 'en-US';
 export type EngineKind = 'google' | 'bing' | 'anthropic' | 'openai' | 'deepl' | 'youdao' | 'baidu';
@@ -19,7 +20,7 @@ export interface EngineConfig {
 
 export interface Config {
   general: { uiLanguage: UiLanguage; autostart: boolean };
-  hotkeys: { translate: string; ocr: string; silentOcr: string };
+  hotkeys: { translate: string; ocr: string; silentOcr: string; selection: string; input: string };
   ocr: { engine: 'paddle' | 'windows'; mergeLines: boolean; idleUnloadSecs: number };
   translate: {
     sourceLang: string;
@@ -64,9 +65,12 @@ export interface OcrTimings {
 export interface SessionStart {
   sessionId: number;
   mode: Mode;
+  origin?: SourceOrigin;
   sourceLang: string;
   targetLang: string;
-  /** v0.2; absent for `retranslate`. */
+  text?: string | null;
+  detectedLang?: string | null;
+  /** v0.2; absent for `retranslate`, `selection`, and `input`. */
   timings?: CaptureTimings | null;
 }
 export interface OcrResultEvent {
@@ -148,8 +152,11 @@ export interface SnapshotTranslation {
 export interface SessionSnapshot {
   sessionId: number;
   mode: Mode;
+  origin?: SourceOrigin;
   sourceLang: string;
   targetLang: string;
+  text?: string | null;
+  detectedLang?: string | null;
   ocr: {
     status: 'pending' | 'done' | 'error';
     result?: Omit<OcrResultEvent, 'sessionId'> | null;

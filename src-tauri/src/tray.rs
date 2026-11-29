@@ -25,14 +25,38 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         true,
         None::<&str>,
     )?;
+    let selection = MenuItem::with_id(
+        app,
+        "selection",
+        label("划词翻译", &hk.selection),
+        true,
+        None::<&str>,
+    )?;
+    let input = MenuItem::with_id(
+        app,
+        "input",
+        label("输入翻译", &hk.input),
+        true,
+        None::<&str>,
+    )?;
     let ocr = MenuItem::with_id(app, "ocr", label("截图识字", &hk.ocr), true, None::<&str>)?;
+    let silent_ocr = MenuItem::with_id(
+        app,
+        "silent_ocr",
+        label("静默识字", &hk.silent_ocr),
+        true,
+        None::<&str>,
+    )?;
     let settings_item = MenuItem::with_id(app, "settings", "设置…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     Menu::with_items(
         app,
         &[
             &translate,
+            &selection,
+            &input,
             &ocr,
+            &silent_ocr,
             &PredefinedMenuItem::separator(app)?,
             &settings_item,
             &quit,
@@ -48,7 +72,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "translate" => pipeline::start_capture(app, CaptureMode::Translate),
+            "selection" => pipeline::start_selection(app),
+            "input" => pipeline::start_input(app),
             "ocr" => pipeline::start_capture(app, CaptureMode::Ocr),
+            "silent_ocr" => pipeline::start_capture(app, CaptureMode::Silent),
             "settings" => settings::open(app),
             "quit" => app.exit(0),
             _ => {}

@@ -65,7 +65,9 @@ items, but do not rename or remove contract items without a change request.
 ### glint-overlay
 - `capture_all() -> Result<Vec<MonitorFrame>>`. Covers every monitor, in physical pixels, and is per-monitor DPI aware.
 - `select_region(frames: Vec<MonitorFrame>, opts: &OverlayOptions) -> Result<Outcome>`. This call blocks and runs its own message loop on the calling thread.
-- On non-Windows targets, both functions return `Err(Unsupported)`, so the workspace still builds on Linux.
+- `cursor_anchor() -> Result<MonitorAnchor>` and `anchor_for_rect(rect: PhysRect) -> Result<MonitorAnchor>`. Physical-pixel monitor work area and DPI scale queries.
+- `show_toast(opts: ToastOptions)`. Non-blocking Win32 + Direct2D layered pill toast (click-through, non-activating, zero WebView2, zero idle graphics resources).
+- On non-Windows targets, capture/overlay/anchor functions return `Err(Unsupported)` and `show_toast` is a no-op, so the workspace still builds on Linux.
 
 ### glint-ocr
 - `trait OcrEngine { fn recognize(&self, img: &RgbaImage, opts: &OcrOptions) -> Result<OcrResult> }`
@@ -86,7 +88,7 @@ events whose session id is not the latest.
 
 | Event | Payload |
 |---|---|
-| `session:start` | `{ sessionId, mode: "translate"\|"ocr", sourceLang, targetLang }` |
+| `session:start` | `{ sessionId, mode: "translate"\|"ocr", origin?: "ocr"\|"selection"\|"input", sourceLang, targetLang, text?, detectedLang?, timings? }` |
 | `ocr:result` | `{ sessionId, text, lines: [{text, box:[x,y,w,h], confidence}], detectedLang, elapsedMs, engine }` |
 | `ocr:error` | `{ sessionId, message }` |
 | `tr:start` | `{ sessionId, engineId, engineName }` |
@@ -95,10 +97,11 @@ events whose session id is not the latest.
 | `tr:error` | `{ sessionId, engineId, message }` |
 | `config:changed` | the full `Config` |
 
-`get_session_snapshot() -> SessionSnapshot | null` returns `{ sessionId, mode, sourceLang,
-targetLang, ocr: {status: "pending"|"done"|"error", result?, message?}, translations:
-[{engineId, engineName, status: "pending"|"streaming"|"done"|"error", text, message?,
-elapsedMs?}] }`. A freshly created popup uses it to catch up.
+`get_session_snapshot() -> SessionSnapshot | null` returns `{ sessionId, mode, origin,
+sourceLang, targetLang, text?, detectedLang?, ocr: {status: "pending"|"done"|"error",
+result?, message?}, translations: [{engineId, engineName, status:
+"pending"|"streaming"|"done"|"error", text, message?, elapsedMs?}] }`. A freshly created
+popup uses it to catch up.
 
 | Command | Signature |
 |---|---|
@@ -111,6 +114,7 @@ elapsedMs?}] }`. A freshly created popup uses it to catch up.
 | `popup_hide` | `() -> ()` |
 | `popup_resize` | `(height: f64) -> ()` (logical px; the UI reports its content height) |
 | `start_capture` | `(mode: "translate"\|"ocr") -> ()` |
+| `start_input` | `() -> ()` (opens or focuses the popup in quick-input mode) |
 | `open_settings` | `() -> ()` |
 
 ## Config
@@ -125,8 +129,10 @@ them with DPAPI is planned for later.
   "general":  { "uiLanguage": "zh-CN",            // "zh-CN" | "en-US"
                 "autostart": false },
   "hotkeys":  { "translate": "Alt+Q",             // screenshot → OCR → translate popup
+                "selection": "Alt+E",             // selected text → translate popup
+                "input": "Alt+T",                 // quick input popup → translate
                 "ocr": "Alt+W",                   // screenshot → OCR popup (no translation)
-                "silentOcr": "Alt+Shift+W" },     // screenshot → OCR → clipboard + toast
+                "silentOcr": "Alt+Shift+W" },     // screenshot → OCR → clipboard + native toast
   "ocr":      { "engine": "paddle",               // "paddle" | "windows"
                 "mergeLines": true,
                 "idleUnloadSecs": 300 },

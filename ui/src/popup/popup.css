@@ -416,6 +416,13 @@ textarea.src-text {
   caret-color: var(--accent);
   transition: color var(--dur-1) var(--ease-std);
 }
+textarea.src-text.input-mode {
+  min-height: calc(var(--content-lh) * 2);
+  color: var(--text-1);
+}
+textarea.src-text::placeholder {
+  color: var(--text-3);
+}
 textarea.src-text:focus {
   color: var(--text-1);
 }

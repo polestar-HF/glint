@@ -164,6 +164,11 @@ pub fn start_capture(app: AppHandle, window: tauri::Window, mode: String) {
 }
 
 #[tauri::command]
+pub fn start_input(app: AppHandle) {
+    pipeline::start_input(&app);
+}
+
+#[tauri::command]
 pub fn get_perf_stats(app: AppHandle, state: State<'_, AppState>) -> perf::PerfStats {
     state.perf.stats(system_info(&app, &state))
 }

@@ -210,7 +210,7 @@ export function defaultConfig(): Config {
   });
   return {
     general: { uiLanguage: 'zh-CN', autostart: false },
-    hotkeys: { translate: 'Alt+Q', ocr: 'Alt+W', silentOcr: 'Alt+Shift+W' },
+    hotkeys: { translate: 'Alt+Q', ocr: 'Alt+W', silentOcr: 'Alt+Shift+W', selection: 'Alt+E', input: 'Alt+T' },
     ocr: { engine: 'paddle', mergeLines: true, idleUnloadSecs: 900 },
     translate: {
       sourceLang: 'auto',

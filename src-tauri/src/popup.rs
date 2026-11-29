@@ -115,6 +115,47 @@ pub fn is_visible(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+pub fn is_focused(app: &AppHandle) -> bool {
+    window(app)
+        .and_then(|w| w.is_focused().ok())
+        .unwrap_or(false)
+}
+
+pub fn focus(app: &AppHandle) {
+    let Some(win) = window(app) else { return };
+    app.state::<AppState>()
+        .popup_hide_gen
+        .fetch_add(1, Ordering::Relaxed);
+    let _ = win.show();
+    let _ = win.unminimize();
+    let _ = win.set_focus();
+}
+
+/// Builds an anchor that places the popup horizontally centered and at the upper quarter
+/// (~25% from top) of `work_area` — natural for keyboard-triggered quick input.
+pub fn anchor_centered(work_area: PhysRect, scale: f64) -> Anchor {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let w = WIDTH * scale;
+    let gap = GAP * scale;
+    let x = work_area.x as f64 + ((work_area.width as f64 - w) * 0.5).max(0.0);
+    // `place` positions the popup at `rect.y + rect.height + gap`, so subtract `gap` here.
+    let y = (work_area.y as f64 + work_area.height as f64 * 0.25 - gap).max(work_area.y as f64);
+    Anchor {
+        rect: PhysRect {
+            x: x.round() as i32,
+            y: y.round() as i32,
+            width: w.round().max(1.0) as u32,
+            height: 0,
+        },
+        work_area,
+        scale,
+    }
+}
+
 /// The page reports its content height (logical px); grow/shrink to fit, staying on-screen.
 pub fn resize(app: &AppHandle, content_height: f64) {
     let Some(win) = window(app) else { return };
@@ -275,5 +316,20 @@ mod tests {
     fn clamps_to_right_edge() {
         let (x, _, w, _) = place(anchor(1800, 100, 100, 40), 420.0, 200.0);
         assert!(x + w <= 1920.0);
+    }
+
+    #[test]
+    fn centered_anchor_places_upper_center_on_monitor() {
+        let wa = PhysRect {
+            x: 1920,
+            y: 0,
+            width: 2560,
+            height: 1400,
+        };
+        let a = anchor_centered(wa, 1.5);
+        let (x, y, w, _h) = place(a, WIDTH * 1.5, INITIAL_HEIGHT * 1.5);
+        assert_eq!(w, 630.0);
+        assert_eq!(x, 1920.0 + (2560.0 - 630.0) / 2.0);
+        assert_eq!(y, 350.0);
     }
 }

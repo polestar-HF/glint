@@ -7,6 +7,7 @@ mod ocr_service;
 mod perf;
 mod pipeline;
 mod popup;
+mod selection;
 mod session;
 mod settings;
 mod tray;
@@ -21,8 +22,8 @@ use tauri::Manager;
 use tauri_plugin_global_shortcut::Shortcut;
 
 use config::Config;
+use hotkeys::TriggerAction;
 use ocr_service::OcrService;
-use pipeline::CaptureMode;
 use session::SessionSnapshot;
 
 pub struct AppState {
@@ -33,11 +34,12 @@ pub struct AppState {
     pub translate_cache: glint_translate::Cache,
     pub perf: perf::Perf,
     pub capturing: AtomicBool,
+    pub selecting: AtomicBool,
     pub overlay_tx: std::sync::mpsc::Sender<pipeline::OverlayJob>,
     pub popup_pinned: AtomicBool,
     pub popup_hide_gen: AtomicU64,
     pub popup_anchor: Mutex<Option<popup::Anchor>>,
-    pub hotkey_bindings: Mutex<Vec<(Shortcut, CaptureMode)>>,
+    pub hotkey_bindings: Mutex<Vec<(Shortcut, TriggerAction)>>,
     pub hotkeys_suspended: AtomicBool,
     session_counter: AtomicU64,
     session: Mutex<Option<SessionSnapshot>>,
@@ -87,6 +89,18 @@ impl AppState {
             .unwrap_or_else(|p| p.into_inner())
             .as_ref()
             .is_some_and(|s| s.session_id == session_id)
+    }
+
+    /// Abort any in-flight OCR/translation task (e.g. when starting an empty input session).
+    pub fn abort_session_task(&self) {
+        if let Some(old) = self
+            .session_task
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+        {
+            old.abort();
+        }
     }
 
     /// A new session supersedes the old one: abort its OCR/translation work.
@@ -152,6 +166,7 @@ pub fn run() {
                 translate_cache: glint_translate::Cache::default(),
                 perf: perf::Perf::load(config_dir.join("perf.json")),
                 capturing: AtomicBool::new(false),
+                selecting: AtomicBool::new(false),
                 overlay_tx,
                 popup_pinned: AtomicBool::new(false),
                 popup_hide_gen: AtomicU64::new(0),
@@ -167,6 +182,19 @@ pub fn run() {
             if let Err(e) = hotkeys::register(&handle, &cfg.hotkeys) {
                 log::warn!("{e:#}");
                 tray::refresh(&handle, Some(&e.to_string()));
+                let msg = if cfg.general.ui_language.starts_with("en") {
+                    "Some shortcuts failed to register — check Settings"
+                } else {
+                    "部分快捷键注册失败，请在设置中检查"
+                };
+                pipeline::show_toast(
+                    &handle,
+                    msg.into(),
+                    glint_overlay::ToastTone::Warning,
+                    2800,
+                    None,
+                    None,
+                );
             }
             spawn_idle_unloader(handle.clone());
 
@@ -199,6 +227,7 @@ pub fn run() {
             commands::popup_hide,
             commands::popup_resize,
             commands::start_capture,
+            commands::start_input,
             commands::open_settings,
             commands::get_perf_stats,
             commands::reset_perf_stats,

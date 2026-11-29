@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from '../lib/Icon.svelte';
   import { api, on, type Unlisten } from '../lib/ipc';
   import { fmtMs, i18n, setLocale, t } from '../lib/i18n.svelte';
@@ -26,6 +26,7 @@
   let stripEl = $state<HTMLElement>();
   let contentEl = $state<HTMLElement>();
   let footerEl = $state<HTMLElement>();
+  let srcEl = $state<HTMLTextAreaElement>();
 
   // Target to fall back to when a swap would translate a language into itself.
   const langFallback = $derived.by(() => {
@@ -39,6 +40,12 @@
   const sourceMeta = $derived.by(() => {
     if (s.ocrStatus === 'pending') return t('popup.recognizing');
     if (s.ocrStatus !== 'done') return '';
+    if (s.origin === 'input') {
+      return !s.submittedText.trim() ? t('popup.inputHint') : t('popup.originInput');
+    }
+    if (s.origin === 'selection') {
+      return s.edited ? t('popup.edited') : t('popup.originSelection');
+    }
     if (s.edited) return t('popup.edited');
     // With timings on, the total moves to the timings line; don't say it twice.
     return [ocrEngineName, showTimings ? '' : fmtMs(s.ocrElapsed)].filter(Boolean).join(' · ');
@@ -196,7 +203,16 @@
   $effect(() => {
     void menuNeed;
     void s.mode;
+    void s.origin;
     scheduleReport();
+  });
+
+  $effect(() => {
+    if (s.focusTick > 0) {
+      void tick().then(() => {
+        srcEl?.focus();
+      });
+    }
   });
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -238,7 +254,15 @@
     try {
       const id = await api.retranslate(s.text, s.sourceLang, s.targetLang);
       // If session:start was not emitted (or not yet), adopt the new id ourselves.
-      if (id > s.id) s.start({ sessionId: id, mode: 'translate', sourceLang: s.sourceLang, targetLang: s.targetLang });
+      if (id > s.id) {
+        s.start({
+          sessionId: id,
+          mode: 'translate',
+          origin: s.origin,
+          sourceLang: s.sourceLang,
+          targetLang: s.targetLang,
+        });
+      }
     } catch (e) {
       s.expectRetranslate = null;
       showToast(String(e));
@@ -263,13 +287,21 @@
     s.sourceLang = source;
     s.targetLang = target;
     if (s.ocrStatus === 'pending') s.langChangedEarly = true;
-    else void retranslate();
+    else if (s.text.trim()) void retranslate();
   }
 
   function hasSelection(): boolean {
     const a = document.activeElement;
     if (a instanceof HTMLTextAreaElement || a instanceof HTMLInputElement) return a.selectionStart !== a.selectionEnd;
     return !!window.getSelection()?.toString();
+  }
+
+  function onTextareaKey(e: KeyboardEvent) {
+    if (s.origin !== 'input' || e.defaultPrevented || e.isComposing) return;
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      void retranslate();
+    }
   }
 
   function onKey(e: KeyboardEvent) {
@@ -290,12 +322,18 @@
     }
   }
 
+  function onWindowFocus() {
+    if (s.origin === 'input' && !s.sourceCollapsed) {
+      void tick().then(() => srcEl?.focus());
+    }
+  }
+
   function recapture() {
     api.startCapture(s.mode).catch(() => {});
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onfocus={onWindowFocus} />
 
 {#snippet timingLine()}
   {#if timingParts.length}
@@ -316,19 +354,23 @@
       <span class="err-msg" title={s.ocrMessage}>{t('popup.ocrFailed')}{s.ocrMessage ? `：${s.ocrMessage}` : ''}</span>
       <button class="text-btn" onclick={recapture}>{t('popup.recapture')}</button>
     </div>
-  {:else if !s.ocrText.trim() && !s.text}
+  {:else if s.origin === 'ocr' && !s.ocrText.trim() && !s.text}
     <div class="err empty">
       <span class="err-msg">{t('popup.noText')}</span>
       <button class="text-btn" onclick={recapture}>{t('popup.recapture')}</button>
     </div>
   {:else}
     <textarea
+      bind:this={srcEl}
       class="text src-text"
+      class:input-mode={s.origin === 'input'}
       bind:value={s.text}
       lang={contentLang}
       spellcheck="false"
-      rows="1"
+      rows={s.origin === 'input' ? 2 : 1}
+      placeholder={s.origin === 'input' ? t('popup.inputPlaceholder') : undefined}
       aria-label={t('popup.source')}
+      onkeydown={onTextareaKey}
     ></textarea>
   {/if}
 {/snippet}
@@ -391,8 +433,12 @@
               <span class="grow"></span>
             {/if}
             {#if s.dirty}
-              <button class="text-btn retranslate-btn" title="Ctrl+Enter" onclick={retranslate}>
-                <Icon name="enter" />{t('popup.retranslate')}
+              <button
+                class="text-btn retranslate-btn"
+                title={s.origin === 'input' ? 'Enter / Ctrl+Enter' : 'Ctrl+Enter'}
+                onclick={retranslate}
+              >
+                <Icon name="enter" />{s.submittedText.trim() ? t('popup.retranslate') : t('popup.translate')}
               </button>
             {/if}
             <span class="sec-actions">

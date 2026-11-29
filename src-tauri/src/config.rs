@@ -39,6 +39,8 @@ pub struct Hotkeys {
     pub translate: String,
     pub ocr: String,
     pub silent_ocr: String,
+    pub selection: String,
+    pub input: String,
 }
 
 impl Default for Hotkeys {
@@ -47,6 +49,8 @@ impl Default for Hotkeys {
             translate: "Alt+Q".into(),
             ocr: "Alt+W".into(),
             silent_ocr: "Alt+Shift+W".into(),
+            selection: "Alt+E".into(),
+            input: "Alt+T".into(),
         }
     }
 }
@@ -156,16 +160,60 @@ pub fn load(path: &Path) -> Config {
         Ok(raw) => raw,
         Err(_) => return Config::default(),
     };
-    match serde_json::from_str::<Config>(&raw) {
-        Ok(mut cfg) => {
-            merge_new_engines(&mut cfg);
-            cfg
-        }
+    match parse_config(&raw) {
+        Ok(cfg) => cfg,
         Err(e) => {
             log::warn!("config parse failed ({e}); using defaults");
             let _ = std::fs::copy(path, path.with_extension("json.bak"));
             Config::default()
         }
+    }
+}
+
+fn parse_config(raw: &str) -> Result<Config, serde_json::Error> {
+    let val: serde_json::Value = serde_json::from_str(raw)?;
+    let mut cfg: Config = serde_json::from_value(val.clone())?;
+    clear_upgraded_hotkey_collisions(&mut cfg.hotkeys, &val);
+    merge_new_engines(&mut cfg);
+    Ok(cfg)
+}
+
+/// When upgrading from an older config that did not have `selection` or `input` hotkeys,
+/// clear a newly filled default if it collides with one of the user's existing bindings.
+fn clear_upgraded_hotkey_collisions(hk: &mut Hotkeys, raw: &serde_json::Value) {
+    let raw_hk = raw.get("hotkeys").and_then(|v| v.as_object());
+    let has_selection = raw_hk.is_some_and(|m| m.contains_key("selection"));
+    let has_input = raw_hk.is_some_and(|m| m.contains_key("input"));
+    let existing = [
+        hk.translate.as_str(),
+        hk.ocr.as_str(),
+        hk.silent_ocr.as_str(),
+    ];
+    let collides = |chord: &str, list: &[&str]| {
+        !chord.trim().is_empty()
+            && list
+                .iter()
+                .any(|other| !other.trim().is_empty() && other.eq_ignore_ascii_case(chord))
+    };
+    if !has_selection && collides(&hk.selection, &existing) {
+        log::info!(
+            "cleared default selection hotkey '{}' due to existing user binding",
+            hk.selection
+        );
+        hk.selection.clear();
+    }
+    let existing_plus_sel = [
+        hk.translate.as_str(),
+        hk.ocr.as_str(),
+        hk.silent_ocr.as_str(),
+        hk.selection.as_str(),
+    ];
+    if !has_input && collides(&hk.input, &existing_plus_sel) {
+        log::info!(
+            "cleared default input hotkey '{}' due to existing user binding",
+            hk.input
+        );
+        hk.input.clear();
     }
 }
 
@@ -198,10 +246,21 @@ mod tests {
 
     #[test]
     fn partial_config_fills_defaults() {
-        let cfg: Config = serde_json::from_str(r#"{"ui":{"fontSize":16}}"#).unwrap();
+        let cfg = parse_config(r#"{"ui":{"fontSize":16}}"#).unwrap();
         assert_eq!(cfg.ui.font_size, 16);
         assert_eq!(cfg.ui.theme, "system");
         assert_eq!(cfg.hotkeys.translate, "Alt+Q");
+        assert_eq!(cfg.hotkeys.selection, "Alt+E");
+        assert_eq!(cfg.hotkeys.input, "Alt+T");
+    }
+
+    #[test]
+    fn upgrade_clears_new_hotkey_if_user_already_uses_it() {
+        let cfg = parse_config(r#"{"hotkeys":{"translate":"Alt+E","ocr":"Alt+T"}}"#).unwrap();
+        assert_eq!(cfg.hotkeys.translate, "Alt+E");
+        assert_eq!(cfg.hotkeys.ocr, "Alt+T");
+        assert_eq!(cfg.hotkeys.selection, "");
+        assert_eq!(cfg.hotkeys.input, "");
     }
 
     #[test]

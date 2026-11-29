@@ -13,6 +13,15 @@ pub enum Mode {
     Ocr,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceOrigin {
+    #[default]
+    Ocr,
+    Selection,
+    Input,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
@@ -63,8 +72,13 @@ pub struct TranslationState {
 pub struct SessionSnapshot {
     pub session_id: u64,
     pub mode: Mode,
+    pub origin: SourceOrigin,
     pub source_lang: String,
     pub target_lang: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detected_lang: Option<String>,
     pub ocr: OcrState,
     pub translations: Vec<TranslationState>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -95,12 +109,21 @@ pub struct OcrTimings {
 }
 
 impl SessionSnapshot {
-    pub fn new(session_id: u64, mode: Mode, source_lang: String, target_lang: String) -> Self {
+    pub fn new(
+        session_id: u64,
+        mode: Mode,
+        origin: SourceOrigin,
+        source_lang: String,
+        target_lang: String,
+    ) -> Self {
         Self {
             session_id,
             mode,
+            origin,
             source_lang,
             target_lang,
+            text: None,
+            detected_lang: None,
             ocr: OcrState {
                 status: Status::Pending,
                 result: None,
@@ -125,8 +148,13 @@ impl SessionSnapshot {
 pub struct SessionStart {
     pub session_id: u64,
     pub mode: Mode,
+    pub origin: SourceOrigin,
     pub source_lang: String,
     pub target_lang: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detected_lang: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timings: Option<CaptureTimings>,
 }

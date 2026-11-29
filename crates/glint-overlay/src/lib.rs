@@ -16,11 +16,14 @@ mod geom;
 mod overlay;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod pixels;
+pub mod toast;
 
 #[cfg(windows)]
 mod capture;
 #[cfg(windows)]
 mod win;
+
+pub use toast::{format_copy_preview, show_toast, ToastOptions, ToastTheme, ToastTone};
 
 /// Rectangle in virtual-desktop physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,6 +32,14 @@ pub struct PhysRect {
     pub y: i32,
     pub width: u32,
     pub height: u32,
+}
+
+/// Anchor rectangle plus the monitor work area and DPI scale it belongs to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonitorAnchor {
+    pub rect: PhysRect,
+    pub work_area: PhysRect,
+    pub scale: f32,
 }
 
 /// One monitor's frozen frame.
@@ -167,6 +178,16 @@ pub fn wait_for_dwm_frame() {
     imp::wait_for_dwm_frame()
 }
 
+/// Returns the monitor work area, DPI scale, and a small anchor rect at the current cursor.
+pub fn cursor_anchor() -> Result<MonitorAnchor> {
+    imp::cursor_anchor()
+}
+
+/// Returns the monitor work area and DPI scale for the monitor containing `rect`.
+pub fn anchor_for_rect(rect: PhysRect) -> Result<MonitorAnchor> {
+    imp::anchor_for_rect(rect)
+}
+
 #[cfg(not(windows))]
 mod imp {
     use super::*;
@@ -185,6 +206,12 @@ mod imp {
     }
     pub fn release_cached_resources() {}
     pub fn wait_for_dwm_frame() {}
+    pub fn cursor_anchor() -> Result<MonitorAnchor> {
+        Err(OverlayError::Unsupported)
+    }
+    pub fn anchor_for_rect(_: PhysRect) -> Result<MonitorAnchor> {
+        Err(OverlayError::Unsupported)
+    }
 }
 
 #[cfg(windows)]
@@ -235,5 +262,11 @@ mod imp {
     }
     pub fn wait_for_dwm_frame() {
         crate::capture::wait_for_dwm_frame();
+    }
+    pub fn cursor_anchor() -> Result<MonitorAnchor> {
+        crate::capture::cursor_anchor()
+    }
+    pub fn anchor_for_rect(rect: PhysRect) -> Result<MonitorAnchor> {
+        crate::capture::anchor_for_rect(rect)
     }
 }

@@ -1,4 +1,4 @@
-//! Global hotkeys → capture modes.
+//! Global hotkeys → capture, selection translate, and quick input actions.
 
 use std::str::FromStr;
 use std::sync::atomic::Ordering;
@@ -9,6 +9,13 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, S
 use crate::config::Hotkeys;
 use crate::pipeline::{self, CaptureMode};
 use crate::AppState;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TriggerAction {
+    Capture(CaptureMode),
+    Selection,
+    Input,
+}
 
 /// (Re)register all hotkeys. Invalid or conflicting chords are skipped and reported.
 pub fn register(app: &AppHandle, hotkeys: &Hotkeys) -> anyhow::Result<()> {
@@ -25,10 +32,18 @@ pub fn register(app: &AppHandle, hotkeys: &Hotkeys) -> anyhow::Result<()> {
     bindings.clear();
 
     let mut failures = Vec::new();
-    for (chord, mode) in [
-        (&hotkeys.translate, CaptureMode::Translate),
-        (&hotkeys.ocr, CaptureMode::Ocr),
-        (&hotkeys.silent_ocr, CaptureMode::Silent),
+    for (chord, action) in [
+        (
+            &hotkeys.translate,
+            TriggerAction::Capture(CaptureMode::Translate),
+        ),
+        (&hotkeys.ocr, TriggerAction::Capture(CaptureMode::Ocr)),
+        (
+            &hotkeys.silent_ocr,
+            TriggerAction::Capture(CaptureMode::Silent),
+        ),
+        (&hotkeys.selection, TriggerAction::Selection),
+        (&hotkeys.input, TriggerAction::Input),
     ] {
         if chord.trim().is_empty() {
             continue;
@@ -41,7 +56,7 @@ pub fn register(app: &AppHandle, hotkeys: &Hotkeys) -> anyhow::Result<()> {
             }
         };
         match gs.register(parsed) {
-            Ok(()) => bindings.push((parsed, mode)),
+            Ok(()) => bindings.push((parsed, action)),
             Err(e) => failures.push(format!("{chord}: {e}")),
         }
     }
@@ -114,7 +129,7 @@ pub fn handle(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     if event.state() != ShortcutState::Pressed {
         return;
     }
-    let mode = {
+    let action = {
         let state = app.state::<AppState>();
         let bindings = state
             .hotkey_bindings
@@ -123,9 +138,13 @@ pub fn handle(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         bindings
             .iter()
             .find(|(s, _)| s == shortcut)
-            .map(|(_, m)| *m)
+            .map(|(_, a)| *a)
     };
-    if let Some(mode) = mode {
-        pipeline::start_capture(app, mode);
+    if let Some(action) = action {
+        match action {
+            TriggerAction::Capture(mode) => pipeline::start_capture(app, mode),
+            TriggerAction::Selection => pipeline::start_selection(app),
+            TriggerAction::Input => pipeline::start_input(app),
+        }
     }
 }
