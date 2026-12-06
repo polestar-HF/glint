@@ -1576,7 +1576,7 @@ dependencies = [
 
 [[package]]
 name = "glint"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "anyhow",
  "glint-ocr",
@@ -1600,7 +1600,7 @@ dependencies = [
 
 [[package]]
 name = "glint-ocr"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "image",
  "log",
@@ -1614,7 +1614,7 @@ dependencies = [
 
 [[package]]
 name = "glint-overlay"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "image",
  "log",
@@ -1624,7 +1624,7 @@ dependencies = [
 
 [[package]]
 name = "glint-translate"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "async-trait",
  "log",
