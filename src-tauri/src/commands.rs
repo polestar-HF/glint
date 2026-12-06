@@ -4,24 +4,58 @@ use std::sync::atomic::Ordering;
 
 use glint_translate::{EngineConfig, TranslateRequest};
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use crate::config::{self, Config};
 use crate::pipeline::{self, CaptureMode};
 use crate::session::SessionSnapshot;
-use crate::{history, hotkeys, perf, popup, settings, tray, update, AppState};
+use crate::{autostart, history, hotkeys, perf, popup, settings, tray, update, AppState};
 
 type CmdResult<T> = Result<T, String>;
 
 #[tauri::command]
 pub fn get_config(state: State<'_, AppState>) -> Config {
-    state.config()
+    #[cfg(windows)]
+    {
+        let mut cfg = state.config();
+        cfg.general.autostart = autostart::is_enabled();
+        cfg
+    }
+    #[cfg(not(windows))]
+    {
+        state.config()
+    }
 }
 
 #[tauri::command]
-pub fn save_config(app: AppHandle, state: State<'_, AppState>, config: Config) -> CmdResult<()> {
+pub fn save_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut config: Config,
+) -> CmdResult<()> {
     let previous = state.config();
+    let current_autostart = {
+        #[cfg(windows)]
+        {
+            autostart::is_enabled()
+        }
+        #[cfg(not(windows))]
+        {
+            previous.general.autostart
+        }
+    };
+
+    // Apply OS autostart change before persisting config so a blocked/failed registry
+    // write never leaves `config.json` and the UI claiming autostart is enabled.
+    let mut autostart_err: Option<String> = None;
+    if config.general.autostart != current_autostart {
+        if let Err(e) = autostart::set_enabled(config.general.autostart) {
+            log::warn!("autostart toggle failed: {e}");
+            config.general.autostart = current_autostart;
+            autostart_err = Some(e);
+        }
+    }
+
     config::save(&state.config_path, &config).map_err(|e| e.to_string())?;
     state.set_config(config.clone());
 
@@ -37,18 +71,11 @@ pub fn save_config(app: AppHandle, state: State<'_, AppState>, config: Config) -
     } else {
         Ok(())
     };
-    if previous.general.autostart != config.general.autostart {
-        let al = app.autolaunch();
-        let res = if config.general.autostart {
-            al.enable()
-        } else {
-            al.disable()
-        };
-        if let Err(e) = res {
-            log::warn!("autostart toggle failed: {e}");
-        }
-    }
+
     let _ = app.emit("config:changed", &config);
+    if let Some(e) = autostart_err {
+        return Err(e);
+    }
     hotkeys_result
 }
 

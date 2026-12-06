@@ -1,5 +1,6 @@
 //! Glint app shell: tray, hotkeys, config, session state and window management.
 
+mod autostart;
 mod commands;
 mod config;
 mod history;
@@ -131,10 +132,6 @@ pub fn run() {
                 .with_handler(hotkeys::handle)
                 .build(),
         )
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--background"]),
-        ))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(
@@ -149,7 +146,17 @@ pub fn run() {
             // be `%APPDATA%\<bundle identifier>` instead.
             let config_dir = app.path().config_dir()?.join("Glint");
             let config_path = config::config_path(&config_dir);
-            let cfg = config::load(&config_path);
+            let first_run = !config_path.exists();
+            let mut cfg = config::load(&config_path);
+            let effective_autostart = autostart::sync_on_startup(cfg.general.autostart);
+            if cfg.general.autostart != effective_autostart {
+                cfg.general.autostart = effective_autostart;
+                if !first_run {
+                    if let Err(e) = config::save(&config_path, &cfg) {
+                        log::warn!("could not persist reconciled autostart state: {e}");
+                    }
+                }
+            }
             let resource_dir = app.path().resource_dir()?;
             let model_dir = resource_dir.join("models").join("v6-small");
             let ort_dylib = resource_dir.join("onnxruntime.dll");
@@ -208,7 +215,6 @@ pub fn run() {
 
             // First launch (no config yet) opens settings so the user sees the app exists.
             let state = app.state::<AppState>();
-            let first_run = !state.config_path.exists();
             let background = std::env::args().any(|a| a == "--background");
             if first_run {
                 // Persist defaults so this only happens once.
