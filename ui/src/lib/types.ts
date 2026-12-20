@@ -1,4 +1,4 @@
-// IPC contract types. Source of truth: docs/ARCHITECTURE.md ("IPC" and "Config").
+// IPC contract types (parity with src-tauri/src/{commands,config,session}.rs verified by scripts/check-contracts.mjs).
 
 export type Mode = 'translate' | 'ocr';
 export type SourceOrigin = 'ocr' | 'selection' | 'input';

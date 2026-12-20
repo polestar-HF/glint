@@ -1,4 +1,4 @@
-//! Persisted user configuration (`%APPDATA%\Glint\config.json`). Schema: docs/ARCHITECTURE.md.
+//! Persisted user configuration (`%APPDATA%\Glint\config.json`). Defaults match `ui/src/lib/engines.ts`.
 
 use std::path::{Path, PathBuf};
 

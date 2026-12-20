@@ -3,7 +3,7 @@ name: Windows build
 # Reusable workflow, called by ci.yml (every push / PR) and release.yml (tags).
 # Lints and tests the whole workspace on Windows, builds the NSIS installer
 # and a portable zip, uploads both as artifacts and prints their sizes in the
-# job summary (size is a product KPI, see docs/ARCHITECTURE.md).
+# job summary (checked against INSTALLER_BUDGET_MIB below).
 #
 # Artifacts: glint-installer (Glint_<ver>_x64-setup.exe)
 #            glint-portable  (Glint_<ver>_x64-portable.zip)

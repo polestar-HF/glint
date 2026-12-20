@@ -141,7 +141,7 @@ impl SessionSnapshot {
     }
 }
 
-// ---- Event payloads (names and shapes per docs/ARCHITECTURE.md) ----
+// ---- Event payloads (parity with `ui/src/lib/types.ts` EventMap verified by check-contracts.mjs) ----
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

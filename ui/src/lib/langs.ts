@@ -31,16 +31,23 @@ const shortEn: Record<string, string> = {
 
 export function langName(code: string | null | undefined, short = false): string {
   if (!code) return '';
-  const n = names[code] ?? names[code.split('-')[0]];
-  if (!n) return code;
-  if (i18n.locale === 'en-US') return (short && shortEn[code]) || n[1];
+  const norm = code.trim().replace(/_/g, '-');
+  if (!norm) return '';
+  const primary = norm.split('-')[0].toLowerCase();
+  const key =
+    norm in names ? norm : primary === 'auto' ? 'auto' : primary in names ? primary : norm;
+  const n = names[key];
+  if (!n) return norm;
+  if (i18n.locale === 'en-US') return (short && shortEn[key]) || n[1];
   return n[0];
 }
 
 /** `lang` attribute for content in a given language, so CJK text picks the right glyphs and font. */
 export function htmlLang(code: string | null | undefined): string | undefined {
-  if (!code || code === 'auto') return undefined;
-  if (code === 'zh-Hans') return 'zh-CN';
-  if (code === 'zh-Hant') return 'zh-TW';
-  return code;
+  if (!code) return undefined;
+  const norm = code.trim().replace(/_/g, '-');
+  if (!norm || norm.toLowerCase() === 'auto') return undefined;
+  if (norm === 'zh-Hans') return 'zh-CN';
+  if (norm === 'zh-Hant') return 'zh-TW';
+  return norm;
 }

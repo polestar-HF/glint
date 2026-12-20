@@ -65,13 +65,7 @@ Download the installer (`Glint_x.y.z_x64-setup.exe`) or the portable zip from Re
 
 ## Development
 
-See [docs/BUILD.md](docs/BUILD.md). Architecture and design notes:
-
-| Document | Contents |
-|---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module boundaries, IPC contract, memory budget |
-| [docs/DESIGN.md](docs/DESIGN.md) | Design language, tokens, component specs |
-| [docs/RESEARCH.md](docs/RESEARCH.md) | Research on similar tools and the reasoning behind technical choices |
+Run `cargo test -p glint-translate -p glint-overlay --locked`, `npm --prefix ui run check && npm --prefix ui run build && npm --prefix ui test`, and `node scripts/check-contracts.mjs --check-dist`.
 
 ```
 crates/glint-overlay    Screen capture and the native selection overlay (Win32 + Direct2D)

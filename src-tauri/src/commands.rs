@@ -1,4 +1,4 @@
-//! IPC commands (docs/ARCHITECTURE.md → "IPC").
+//! IPC commands (parity with `ui/src/lib/ipc.ts` verified by `scripts/check-contracts.mjs`).
 
 use std::sync::atomic::Ordering;
 

@@ -1,6 +1,6 @@
 //! Screen capture and the native region-selection overlay.
 //!
-//! Contract: see `docs/ARCHITECTURE.md`. Everything here is synchronous; callers run
+//! Everything here is synchronous; callers run
 //! `select_region` on a dedicated thread because it pumps its own message loop.
 //!
 //! Layout: `capture` (GDI BitBlt) and `overlay` (Win32 + Direct2D) are the Windows

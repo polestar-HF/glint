@@ -146,20 +146,51 @@ describe('popup session state machine contract', () => {
     assert.equal(s.results[0].status, 'streaming');
   });
 
-  it('maps languages to proper html lang tags so CJK glyphs never mix', () => {
+  it('resets transient flags and collapsed state when starting a new session', () => {
+    const s = new sessionMod.Session(() => [{ id: 'google', name: 'Google' }]);
+    s.start({ sessionId: 1, mode: 'translate', origin: 'ocr', sourceLang: 'auto', targetLang: 'zh-Hans' });
+    s.sourceCollapsed = true;
+    s.langChangedEarly = true;
+    s.start({ sessionId: 2, mode: 'translate', origin: 'input', sourceLang: 'auto', targetLang: 'zh-Hans' });
+    assert.equal(s.sourceCollapsed, false);
+    assert.equal(s.langChangedEarly, false);
+    assert.equal(s.expectRetranslate, null);
+    assert.ok(s.focusTick > 0);
+  });
+
+  it('normalizes BCP-47 region/case/underscore variants in langName and htmlLang', () => {
     assert.equal(langs.htmlLang('zh-Hans'), 'zh-CN');
     assert.equal(langs.htmlLang('zh-Hant'), 'zh-TW');
     assert.equal(langs.htmlLang('ja'), 'ja');
-    assert.equal(langs.htmlLang('auto'), undefined);
+    assert.equal(langs.htmlLang('en_GB'), 'en-GB');
+    assert.equal(langs.htmlLang(' AUTO '), undefined);
+    assert.equal(langs.htmlLang(''), undefined);
+
+    const prev = i18n.i18n.locale;
+    try {
+      i18n.setLocale('zh-CN');
+      assert.equal(langs.langName('en_GB'), '英语');
+      assert.equal(langs.langName(' EN-us '), '英语');
+      i18n.setLocale('en-US');
+      assert.equal(langs.langName('en_GB'), 'English');
+      assert.equal(langs.langName('zh-Hans', true), 'Chinese (S)');
+      assert.equal(langs.langName(' AUTO '), 'Detect');
+    } finally {
+      i18n.setLocale(prev);
+    }
   });
 
   it('localizes known error codes in both zh-CN and en-US', () => {
-    for (const locale of ['zh-CN', 'en-US']) {
-      i18n.setLocale(locale);
-      const res = errors.describeError({ code: 'rate_limited', message: 'raw', retryAfterSecs: 30 }, true);
-      assert.ok(res.text && res.text !== 'raw');
-      assert.ok(res.hint);
+    const prev = i18n.i18n.locale;
+    try {
+      for (const locale of ['zh-CN', 'en-US']) {
+        i18n.setLocale(locale);
+        const res = errors.describeError({ code: 'rate_limited', message: 'raw', retryAfterSecs: 30 }, true);
+        assert.ok(res.text && res.text !== 'raw');
+        assert.ok(res.hint);
+      }
+    } finally {
+      i18n.setLocale(prev);
     }
-    i18n.setLocale('zh-CN');
   });
 });

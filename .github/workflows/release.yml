@@ -9,7 +9,7 @@ name: Release
 #     The workflow then creates the tag itself. Use this where pushing tags is
 #     not possible (e.g. automation that may only push branches).
 # Release notes come from docs/releases/<tag>.md when present, otherwise they
-# are generated from the commits. See docs/BUILD.md.
+# are generated from the commits.
 
 on:
   push:

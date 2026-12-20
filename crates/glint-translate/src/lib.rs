@@ -1,7 +1,5 @@
 //! Translation engines.
 //!
-//! Contract: see `docs/ARCHITECTURE.md`.
-//!
 //! Typical wiring in the app:
 //!
 //! ```text

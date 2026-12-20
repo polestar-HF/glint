@@ -102,7 +102,7 @@ pub(crate) struct ToastPalette {
     pub shadow_alpha: f32,
 }
 
-/// Selects the inverse-surface palette matching `docs/DESIGN.md` §3 & §6.
+/// Selects the inverse-surface palette matching `ui/src/styles/tokens.css`.
 ///
 /// Light app theme uses a dark inverse pill (`#2B2B2B`); dark app theme uses a light
 /// inverse pill (`#F0F0F0`).

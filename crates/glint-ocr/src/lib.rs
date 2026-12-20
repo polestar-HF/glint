@@ -1,7 +1,5 @@
 //! OCR engines and text post-processing.
 //!
-//! Contract: see `docs/ARCHITECTURE.md`.
-//!
 //! * [`PaddleOcr`]: PP-OCR (det + rec ONNX models) on ONNX Runtime, cross-platform.
 //! * `WindowsOcr` (Windows only): `Windows.Media.Ocr`.
 //! * [`postprocess`]: reading order, paragraph merging, normalization and language guess, shared

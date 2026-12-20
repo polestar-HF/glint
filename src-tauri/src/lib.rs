@@ -142,7 +142,7 @@ pub fn run() {
         )
         .setup(|app| {
             let handle = app.handle().clone();
-            // `%APPDATA%\Glint` (docs/ARCHITECTURE.md, About page). `app_config_dir()` would
+            // `%APPDATA%\Glint` (shown in Settings → About). `app_config_dir()` would
             // be `%APPDATA%\<bundle identifier>` instead.
             let config_dir = app.path().config_dir()?.join("Glint");
             let config_path = config::config_path(&config_dir);

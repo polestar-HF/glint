@@ -1,4 +1,4 @@
-/* Glint design tokens. Documented in docs/DESIGN.md — keep the two in sync.
+/* Glint design tokens (source of truth; contracts verified by scripts/check-contracts.mjs).
    Colors use light-dark(): the light value first, the dark value second.
    The theme follows the system unless <html data-theme="light|dark"> overrides it. */
 

@@ -366,6 +366,27 @@ check('window-flags-and-capabilities', () => {
   }
 });
 
+check('no-dead-doc-refs', () => {
+  const files = [
+    'README.md',
+    'AGENTS.md',
+    ...walk('crates', ['.rs']),
+    ...walk('src-tauri/src', ['.rs']),
+    ...walk('ui/src', ['.ts', '.svelte', '.css']),
+    ...walk('.github/workflows', ['.yml']),
+  ];
+  for (const rel of files) {
+    if (!fs.existsSync(path.join(ROOT, rel))) continue;
+    const txt = read(rel);
+    for (const m of txt.matchAll(/\bdocs\/[A-Za-z0-9_.-]+\.md\b/g)) {
+      const target = m[0];
+      if (!fs.existsSync(path.join(ROOT, target))) {
+        fail(`${rel}: broken reference to missing doc '${target}'`);
+      }
+    }
+  }
+});
+
 // ── 6. Built UI bundle budget & lazy mock isolation (--check-dist) ────────────
 
 if (checkDist) {
