@@ -160,6 +160,7 @@ describe('popup session state machine contract', () => {
 
   it('normalizes BCP-47 region/case/underscore variants in langName and htmlLang', () => {
     assert.equal(langs.htmlLang('zh-Hans'), 'zh-CN');
+    assert.equal(langs.htmlLang('zh-hans'), 'zh-CN');
     assert.equal(langs.htmlLang('zh-Hant'), 'zh-TW');
     assert.equal(langs.htmlLang('ja'), 'ja');
     assert.equal(langs.htmlLang('en_GB'), 'en-GB');
@@ -171,9 +172,12 @@ describe('popup session state machine contract', () => {
       i18n.setLocale('zh-CN');
       assert.equal(langs.langName('en_GB'), '英语');
       assert.equal(langs.langName(' EN-us '), '英语');
+      assert.equal(langs.langName('zh-hans'), '简体中文');
+      assert.equal(langs.langName('toString'), 'toString');
       i18n.setLocale('en-US');
       assert.equal(langs.langName('en_GB'), 'English');
       assert.equal(langs.langName('zh-Hans', true), 'Chinese (S)');
+      assert.equal(langs.langName('zh-hant', true), 'Chinese (T)');
       assert.equal(langs.langName(' AUTO '), 'Detect');
     } finally {
       i18n.setLocale(prev);

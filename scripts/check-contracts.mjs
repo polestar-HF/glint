@@ -18,15 +18,16 @@ const errors = [];
 let checksPassed = 0;
 
 function read(rel) {
-  return fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  return fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 }
 
 function walk(rel, exts) {
   const out = [];
-  const start = path.join(ROOT, rel);
+  const normRel = rel.replace(/\\/g, '/');
+  const start = path.join(ROOT, normRel);
   if (!fs.existsSync(start)) return out;
   for (const entry of fs.readdirSync(start, { withFileTypes: true })) {
-    const childRel = path.join(rel, entry.name);
+    const childRel = path.posix.join(normRel, entry.name);
     if (entry.isDirectory()) {
       if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'target') continue;
       out.push(...walk(childRel, exts));

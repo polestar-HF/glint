@@ -33,12 +33,22 @@ export function langName(code: string | null | undefined, short = false): string
   if (!code) return '';
   const norm = code.trim().replace(/_/g, '-');
   if (!norm) return '';
-  const primary = norm.split('-')[0].toLowerCase();
-  const key =
-    norm in names ? norm : primary === 'auto' ? 'auto' : primary in names ? primary : norm;
-  const n = names[key];
+  const lower = norm.toLowerCase();
+  const primary = lower.split('-')[0];
+  const key = Object.hasOwn(names, norm)
+    ? norm
+    : lower === 'zh-hans'
+      ? 'zh-Hans'
+      : lower === 'zh-hant'
+        ? 'zh-Hant'
+        : lower === 'auto'
+          ? 'auto'
+          : Object.hasOwn(names, primary)
+            ? primary
+            : '';
+  const n = key ? names[key] : undefined;
   if (!n) return norm;
-  if (i18n.locale === 'en-US') return (short && shortEn[key]) || n[1];
+  if (i18n.locale === 'en-US') return (short && Object.hasOwn(shortEn, key) && shortEn[key]) || n[1];
   return n[0];
 }
 
@@ -46,8 +56,9 @@ export function langName(code: string | null | undefined, short = false): string
 export function htmlLang(code: string | null | undefined): string | undefined {
   if (!code) return undefined;
   const norm = code.trim().replace(/_/g, '-');
-  if (!norm || norm.toLowerCase() === 'auto') return undefined;
-  if (norm === 'zh-Hans') return 'zh-CN';
-  if (norm === 'zh-Hant') return 'zh-TW';
+  const lower = norm.toLowerCase();
+  if (!norm || lower === 'auto') return undefined;
+  if (lower === 'zh-hans') return 'zh-CN';
+  if (lower === 'zh-hant') return 'zh-TW';
   return norm;
 }
