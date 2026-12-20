@@ -21,3 +21,6 @@ sha2 = "0.10"
 [dev-dependencies]
 # The integration tests run a tiny HTTP mock on a tokio TcpListener; test-util gives a paused clock.
 tokio = { workspace = true, features = ["net", "io-util", "test-util"] }
+
+[lints]
+workspace = true

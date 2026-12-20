@@ -35,6 +35,8 @@ A lightweight screenshot translation tool for Windows. Press a hotkey and the sc
 | Default | Action |
 |---|---|
 | `Alt+Q` | Capture and translate |
+| `Alt+E` | Translate selected text in the active app |
+| `Alt+T` | Quick input popup for typing or pasting text |
 | `Alt+W` | Capture and recognize text (no translation) |
 | `Alt+Shift+W` | Silent recognition: the text goes straight to the clipboard |
 
@@ -48,6 +50,7 @@ In the capture overlay:
 In the popup:
 - `Ctrl+Enter` re-translates the edited source text.
 - `Ctrl+P` pins the popup.
+- `Ctrl+H` toggles local history.
 - `Esc` closes it.
 
 All hotkeys can be changed in Settings, which also detects conflicts with other apps.
@@ -82,7 +85,7 @@ ui                      Svelte 5 popup and settings pages
 
 - OCR runs entirely offline on your machine; captured screenshots are kept in memory and never uploaded or written to disk.
 - Only recognized text is sent to the translation engines you enable.
-- Settings and API keys are stored locally in `%APPDATA%\Glint\config.json` (do not share this file publicly).
+- Settings and history are stored locally under `%APPDATA%\Glint\`; API keys and secrets are encrypted on disk with Windows DPAPI (current-user scope).
 
 ## License
 

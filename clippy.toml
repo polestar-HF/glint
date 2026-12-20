@@ -1,0 +1,3 @@
+# Production code must handle errors explicitly instead of calling `.unwrap()`
+# (enforced via `[workspace.lints.clippy] unwrap_used = "deny"`).
+allow-unwrap-in-tests = true

@@ -104,12 +104,14 @@ export function chordFromEvent(e: KeyboardEvent): Chord {
   return { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, win: e.metaKey, key: keyFromEvent(e) };
 }
 
-const RESERVED = new Set([
-  'Alt+Tab', 'Alt+F4', 'Alt+Escape', 'Alt+Space', 'Ctrl+Escape', 'Ctrl+Shift+Escape', 'Ctrl+Alt+Delete',
-  'Super+Shift+S', 'Super+Tab', 'Super+Space', 'Super+Period', 'Super+Comma',
-  ...'LDERIXASVMPKHGBUCN1234567890'.split('').map((k) => `Super+${k}`),
-  'Super+Up', 'Super+Down', 'Super+Left', 'Super+Right', 'Super+PrintScreen',
-]);
+const RESERVED = new Set(
+  [
+    'Alt+Tab', 'Alt+F4', 'Alt+Escape', 'Alt+Space', 'Ctrl+Escape', 'Ctrl+Shift+Escape', 'Ctrl+Alt+Delete',
+    'Shift+Super+S', 'Super+Tab', 'Super+Space', 'Super+Period', 'Super+Comma',
+    ...'LDERIXASVMPKHGBUCN1234567890'.split('').map((k) => `Super+${k}`),
+    'Super+Up', 'Super+Down', 'Super+Left', 'Super+Right', 'Super+PrintScreen',
+  ].map((s) => formatChord(parseChord(s))),
+);
 const EDITING = new Set('CVXZYASFPWTNO'.split('').map((k) => `Ctrl+${k}`));
 
 export interface Problem {

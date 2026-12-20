@@ -44,3 +44,6 @@ opt-level = 3
 
 [profile.dev.package.glint-ocr]
 opt-level = 3
+
+[workspace.lints.clippy]
+unwrap_used = "deny"

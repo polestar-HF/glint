@@ -7,6 +7,9 @@
 //! * [`postprocess`]: reading order, paragraph merging, normalization and language guess, shared
 //!   by both engines.
 
+#[cfg(all(feature = "ort-dynamic", feature = "ort-static"))]
+compile_error!("Enable at most one of `ort-dynamic` or `ort-static` in `glint-ocr`");
+
 use image::RgbaImage;
 use serde::Serialize;
 

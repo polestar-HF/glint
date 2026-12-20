@@ -44,3 +44,6 @@ windows = { workspace = true, features = [
     "Win32_System_Threading",
     "Win32_Foundation",
 ] }
+
+[lints]
+workspace = true

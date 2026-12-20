@@ -154,7 +154,13 @@ jobs:
       # ui/dist at compile time (tauri::generate_context!).
       - name: Build UI
         working-directory: ui
-        run: npm run build
+        run: |
+          npm run check
+          npm run build
+          npm test
+
+      - name: Check architecture, IPC, and design contracts
+        run: node scripts/check-contracts.mjs --check-dist
 
       # The *_SCOPE variables are flag lists, hence the unquoted expansion.
       - name: Clippy
